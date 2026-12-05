@@ -145,7 +145,10 @@ do
         end
         if win:IsShown() and C_Timer then
             C_Timer.After(0, function()
-                if win:IsShown() then
+                -- Skip a transient focus (RefocusGamepadFrame re-registering the
+                -- options window): only close if the main window still has it.
+                local manager = GamepadMode and GamepadMode.FrameControlsManager
+                if win:IsShown() and manager and manager:GetActiveFrame() == main then
                     win:Hide()
                 end
             end)
