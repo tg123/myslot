@@ -36,6 +36,400 @@ f:Hide()
 
 MySlot.MainFrame = f
 
+-- {{{ Gamepad UI (WoW Forever)
+-- The gamepad UI only lets the controller navigate frames registered with its
+-- frame controls manager. Blizzard panels register through ShowUIPanel; addon
+-- frames call FrameShown/FrameHidden themselves, which Blizzard allows out of
+-- combat only (in combat it reports a blocked action), so a change made in
+-- combat is synced once combat ends.
+--
+-- Blizzard's gamepad input bindings take the taint of whatever code (re)binds
+-- them, and every later D-pad or face button press then runs tainted (the cursor
+-- stops moving, protected calls get blocked). Anything that changes those
+-- bindings must therefore happen inside Blizzard's protected calls, never in code
+-- Myslot runs: static popups and Menu frames do it in the caller's context, so
+-- see Dialogs and GamepadMenu below for their replacements.
+local function GamepadFrameControlsManager()
+    local manager = GamepadMode and GamepadMode.FrameControlsManager
+    if manager and InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+        return manager
+    end
+end
+
+-- Blizzard's "(A) Select  (B) <backLabel>" button legend, shown under parent by
+-- footer:ShowAndActivateBindings(). Prompt-only footers draw the legend without
+-- creating binding groups (Smart Navigation already handles A and B), so they
+-- leave the gamepad bindings alone.
+local function CreateGamepadLegend(parent, backLabel, debugName)
+    if not (GamepadSharedUtility and GamepadSharedUtility.CreatePromptedBindingFooter) then
+        return nil
+    end
+    local footer = GamepadSharedUtility.CreatePromptedBindingFooter(parent, debugName)
+    footer:AddStandardSelectPrompt()
+    footer:AddStandardBackPrompt(backLabel)
+    footer:Finalize()
+    return footer
+end
+
+-- Registers frame with the gamepad UI while it is shown. B calls onBack (default:
+-- hide); backLabel names it in the button legend (default: Blizzard's "Back"),
+-- false for no legend. A popup hands the controller back to the frame that had it
+-- when it closes. Returns a function telling whether the frame is registered.
+local function AttachGamepadFrame(frame, onBack, backLabel, isPopup)
+    local registered = false
+
+    local function Sync()
+        local shown = frame:IsShown() and true or false
+        if shown == registered then
+            return
+        end
+
+        local manager = GamepadFrameControlsManager()
+        if not manager then
+            registered = false
+            return
+        end
+        if InCombatLockdown() then
+            return
+        end
+
+        if shown then
+            if isPopup then
+                manager:HandlePopupShown(frame)
+            else
+                manager:FrameShown(frame)
+            end
+        else
+            manager:FrameHidden(frame)
+        end
+        registered = shown
+    end
+
+    frame:HookScript("OnShow", Sync)
+    frame:HookScript("OnHide", Sync)
+    RegEvent("PLAYER_REGEN_ENABLED", Sync)
+
+    -- Hiding the focused frame from Myslot code would run the gamepad cursor's
+    -- OnHide in Myslot's context, tainting the gamepad bindings. Release the
+    -- controller through the protected FrameHidden first, so the cursor hides
+    -- securely.
+    local HideFrame = frame.Hide
+    function frame:Hide()
+        if registered and self:IsShown() and not InCombatLockdown() then
+            local manager = GamepadFrameControlsManager()
+            if manager then
+                manager:FrameHidden(self)
+            end
+            registered = false
+        end
+        HideFrame(self)
+    end
+
+    -- The gamepad's back button (B) closes the focused frame through this handler.
+    frame.SmartNavigationCloseHandler = function()
+        if onBack then
+            onBack()
+        else
+            frame:Hide()
+        end
+        return true
+    end
+
+    -- The "(A) Select  (B) Back" button legend under the focused frame, like
+    -- Blizzard's windows. A menu opened from the frame hides it meanwhile.
+    local footer
+    local function SetLegendShown(_, shown)
+        if backLabel == false then
+            return
+        end
+        footer = footer or CreateGamepadLegend(frame, backLabel, "MyslotFooter")
+        if not footer then
+            return
+        end
+        if shown then
+            footer:ShowAndActivateBindings()
+        else
+            footer:HideAndDeactivateBindings()
+        end
+    end
+    frame.MyslotSetGamepadLegendShown = SetLegendShown
+    function frame:FocusGamepad()
+        SetLegendShown(self, true)
+    end
+    function frame:UnfocusGamepad()
+        SetLegendShown(self, false)
+    end
+
+    return function()
+        return registered
+    end
+end
+
+local IsMainFrameRegistered = AttachGamepadFrame(f, nil, CLOSE)
+
+MySlot.AttachGamepadFrame = AttachGamepadFrame
+function MySlot:IsGamepadUI()
+    return GamepadFrameControlsManager() ~= nil
+end
+-- }}}
+
+-- {{{ Dialogs
+-- Myslot's confirmation and input dialogs. Myslot shows them in a frame of its
+-- own instead of Blizzard's StaticPopup, so it doesn't add entries to the global
+-- StaticPopupDialogs table, and the gamepad UI stays clean: static popups
+-- (de)activate their gamepad bindings in the context of whoever shows or hides
+-- them. Definitions use the StaticPopupDialogs fields Myslot needs: text (with
+-- %s), button1/button2, hasEditBox/editBoxWidth/maxLetters, OnShow, OnAccept
+-- (return true to stay open), OnCancel, OnHide and EditBoxOnEscapePressed.
+-- Always go through MySlot:ShowPopup / MySlot:HidePopup.
+local Dialogs = {}
+MySlot.Dialogs = Dialogs
+
+local popup = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+popup:SetWidth(420)
+popup:SetPoint("TOP", 0, -135)
+popup:SetFrameStrata("FULLSCREEN_DIALOG")
+popup:SetToplevel(true)
+popup:EnableMouse(true)
+popup:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true,
+    tileSize = 32,
+    edgeSize = 32,
+    insets = {left = 11, right = 11, top = 11, bottom = 11}
+})
+popup:SetBackdropColor(0, 0, 0)
+-- Opaque like Blizzard's popups (the dialog texture alone is see-through).
+do
+    local bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
+    bg:SetPoint("TOPLEFT", 11, -11)
+    bg:SetPoint("BOTTOMRIGHT", -11, 11)
+    bg:SetColorTexture(0, 0, 0, 1)
+end
+popup:Hide()
+
+local popupText = popup:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+popupText:SetPoint("TOP", 0, -20)
+popupText:SetWidth(380)
+
+local popupEdit = CreateFrame("EditBox", nil, popup, "InputBoxTemplate")
+popupEdit:SetHeight(20)
+popupEdit:SetAutoFocus(false)
+popup.editBox = popupEdit
+function popup:GetEditBox()
+    return popupEdit
+end
+
+local popupButton1 = CreateFrame("Button", nil, popup, "GameMenuButtonTemplate")
+popupButton1:SetSize(120, 22)
+local popupButton2 = CreateFrame("Button", nil, popup, "GameMenuButtonTemplate")
+popupButton2:SetSize(120, 22)
+popup.button1, popup.button2 = popupButton1, popupButton2
+
+local function PopupInfo()
+    return popup.which and Dialogs[popup.which]
+end
+
+-- Like StaticPopup: OnAccept returning true keeps the dialog open.
+local function AcceptPopup()
+    local which, info = popup.which, PopupInfo()
+    local keep = info and info.OnAccept and info.OnAccept(popup, popup.data)
+    if not keep and popup:IsShown() and popup.which == which then
+        popup:Hide()
+    end
+end
+
+local function CancelPopup()
+    local which, info = popup.which, PopupInfo()
+    if info and info.OnCancel then
+        info.OnCancel(popup, popup.data, "clicked")
+    end
+    if popup:IsShown() and popup.which == which then
+        popup:Hide()
+    end
+end
+
+popupButton1:SetScript("OnClick", AcceptPopup)
+popupButton2:SetScript("OnClick", CancelPopup)
+popupEdit:SetScript("OnEnterPressed", AcceptPopup)
+popupEdit:SetScript("OnEscapePressed", function()
+    local info = PopupInfo()
+    if info and info.EditBoxOnEscapePressed then
+        info.EditBoxOnEscapePressed(popupEdit, popup.data)
+    else
+        CancelPopup()
+    end
+end)
+
+popup:HookScript("OnHide", function()
+    local info, data = PopupInfo(), popup.data
+    popupEdit:ClearFocus()
+    if info and info.OnHide then
+        info.OnHide(popup, data)
+    end
+end)
+
+AttachGamepadFrame(popup, CancelPopup, false, true)
+
+-- Esc cancels, like Blizzard's popups. The dialog handles the key itself:
+-- registering with Blizzard's shared Esc lists (RegisterGameMenuEscHandler,
+-- UISpecialFrames) writes into tables every Esc reads, so the game menu would
+-- open tainted afterwards. Other keys pass through to the game. Choosing whether
+-- a key passes through is restricted in combat; then Esc also reaches the game.
+popup:EnableKeyboard(true)
+popup:SetScript("OnKeyDown", function(self, key)
+    local isEscape = key == "ESCAPE"
+    if not InCombatLockdown() then
+        self:SetPropagateKeyboardInput(not isEscape)
+    end
+    if isEscape then
+        CancelPopup()
+    end
+end)
+
+-- On the gamepad UI, like Blizzard's popups: A and B icons on the buttons, and A
+-- always accepts. The cursor (Smart Navigation, which handles A) starts on
+-- Accept and skips Cancel, which B (the close handler) takes care of.
+local popupIconsAdded = false
+local function SetupPopupForGamepad()
+    if InCombatLockdown() or not GamepadFrameControlsManager() then
+        return
+    end
+    if not popupIconsAdded and GamepadMode and GamepadMode.AddGamepadIconToButton
+        and GAMEPAD_FACE_BOTTOM and GAMEPAD_FACE_RIGHT then
+        popupIconsAdded = true
+        GamepadMode.AddGamepadIconToButton(popupButton1, GAMEPAD_FACE_BOTTOM)
+        GamepadMode.AddGamepadIconToButton(popupButton2, GAMEPAD_FACE_RIGHT)
+        if SmartNavigation_MarkFrameIgnored then
+            SmartNavigation_MarkFrameIgnored(popupButton2)
+        end
+    end
+    if SmartNavigation then
+        SmartNavigation:SetTargetButtonForFrame(popup, popupButton1)
+    end
+end
+
+-- Returns the dialog frame, or nil if which is unknown or (for dialogs marked
+-- waitIfBusy) another dialog is open; others replace the open dialog.
+function MySlot:ShowPopup(which, textArg1, textArg2, data)
+    local info = Dialogs[which]
+    if not info then
+        return nil
+    end
+
+    if popup:IsShown() then
+        if info.waitIfBusy and popup.which ~= which then
+            return nil
+        end
+        popup:Hide()
+    end
+    popup.which, popup.data = which, data
+
+    local ok, text = pcall(string.format, info.text or "", textArg1, textArg2)
+    popupText:SetText(ok and text or info.text or "")
+    local height = 20 + (popupText:GetStringHeight() or 0) + 16
+
+    if info.hasEditBox then
+        popupEdit:SetWidth(info.editBoxWidth or 200)
+        popupEdit:SetMaxLetters(info.maxLetters or 0)
+        popupEdit:SetText("")
+        popupEdit:ClearAllPoints()
+        popupEdit:SetPoint("TOP", popupText, "BOTTOM", 0, -12)
+        popupEdit:Show()
+        height = height + 32
+    else
+        popupEdit:Hide()
+    end
+
+    popupButton1:SetText(info.button1 or OKAY)
+    popupButton1:ClearAllPoints()
+    if info.button2 then
+        popupButton2:SetText(info.button2)
+        popupButton2:ClearAllPoints()
+        popupButton1:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -6, 16)
+        popupButton2:SetPoint("BOTTOMLEFT", popup, "BOTTOM", 6, 16)
+        popupButton2:Show()
+    else
+        popupButton1:SetPoint("BOTTOM", popup, "BOTTOM", 0, 16)
+        popupButton2:Hide()
+    end
+    popup:SetHeight(height + 22 + 16)
+
+    popup:Show()
+    SetupPopupForGamepad()
+    -- Like StaticPopup (and the chat box on the gamepad UI), input dialogs take
+    -- keyboard focus right away; on the gamepad UI, A still accepts.
+    if info.hasEditBox then
+        popupEdit:SetFocus()
+    end
+    if info.OnShow then
+        info.OnShow(popup, data)
+    end
+    return popup
+end
+
+function MySlot:HidePopup(which)
+    if popup:IsShown() and popup.which == which then
+        popup:Hide()
+    end
+end
+
+Dialogs["MYSLOT_MSGBOX"] = {
+    text = L["Are you SURE to import ?"],
+    button1 = ACCEPT,
+    button2 = CANCEL,
+}
+
+Dialogs["MYSLOT_EXPORT_TITLE"] = {
+    text = L["Name of exported text"],
+    button1 = ACCEPT,
+    button2 = CANCEL,
+    hasEditBox = true,
+}
+
+Dialogs["MYSLOT_CONFIRM_DELETE"] = {
+    text = L["Are you SURE to delete '%s'?"],
+    button1 = ACCEPT,
+    button2 = CANCEL,
+}
+
+Dialogs["MYSLOT_RELOAD_COOLDOWN"] = {
+    text = L["Cooldown Manager changes take effect after you reload the UI. Reload now?"],
+    button1 = RELOADUI,
+    button2 = L["Later"],
+    OnAccept = function()
+        C_UI.Reload()
+    end,
+}
+
+Dialogs["MYSLOT_COOLDOWN_APPLY_NOW"] = {
+    text = L["To apply your current specialization's Cooldown Manager layout now: copy the text below (Ctrl+C), open the Cooldown Manager (/cdm), choose Import Layout from its settings menu, paste it, name it, then select it and click Save. Otherwise the whole imported layout takes effect the next time you log in or /reload."],
+    button1 = CLOSE,
+    hasEditBox = true,
+    editBoxWidth = 350,
+    maxLetters = 0,
+    OnShow = function(self, data)
+        local editBox = self:GetEditBox()
+        editBox:SetText(data or "")
+        editBox:HighlightText()
+        editBox:SetFocus()
+    end,
+    EditBoxOnEscapePressed = function(editBox)
+        editBox:GetParent():Hide()
+    end,
+}
+
+-- Waits for another open dialog to close instead of replacing it (see
+-- ShowImportText).
+Dialogs["MYSLOT_REPLACE_TEXT"] = {
+    text = L["Replace the unsaved text with the received profile '%s'? Your unsaved changes will be lost."],
+    button1 = ACCEPT,
+    button2 = CANCEL,
+    waitIfBusy = true,
+}
+-- }}}
+
 -- {{{ Import progress bar
 -- Shown while a large profile is restored. RecoverData now runs across frames
 -- (MySlot:RunAsync) so it can't trip the "script ran too long" watchdog on big
@@ -143,6 +537,14 @@ end
 -- shows "Interface action failed" when an addon triggers it (#144). Open the
 -- panel and select the category ourselves to skip that focus step.
 local function OpenSettings()
+    -- On the gamepad UI, selecting a Settings category from addon code makes the
+    -- category list call the secure-only SmartNavigation:SelectButton ("Interface
+    -- action failed"), so show the options in Myslot's own window (options.lua).
+    if MySlot:IsGamepadUI() and MySlot.ShowOptionsWindow then
+        MySlot:ShowOptionsWindow()
+        return
+    end
+
     local id = MySlot.settingcategory.ID
     local panel = SettingsPanel
     if panel and panel.FocusContainer and panel.Open and panel.SelectCategory and panel.GetCategoryList then
@@ -648,9 +1050,226 @@ local function DrawMenu(root, menuData)
 
 end
 
+-- {{{ GamepadMenu
+-- On the gamepad UI (WoW Forever), Blizzard's gamepad hooks for Menu frames
+-- (MenuProxy.OnShow/OnClose) run in the context of whoever opened the menu. A
+-- menu opened by Myslot taints the gamepad focus and binding state that way, and
+-- Blizzard then blocks SetPreferredGamepadInteractTarget, blaming Myslot. Legacy
+-- UIDropDownMenu lists register with the gamepad UI through a protected call
+-- instead, so menus use those there, flattened to one level for the D-pad.
+local GAMEPAD_MENU_INDENT = "    "
+
+local function UseGamepadMenus()
+    return GamepadFrameControlsManager() ~= nil
+        and UIDropDownMenu_Initialize and ToggleDropDownMenu and UIDropDownMenu_AddButton
+        and true or false
+end
+
+-- A closing list hides the controller cursor, and Blizzard does not hand it back
+-- to a window that is already focused, so re-register the window (and point the
+-- cursor at our list if a rebuild reopened it). Only when nothing else holds the
+-- controller, e.g. a static popup opened from a menu entry.
+local function RefocusGamepadFrame()
+    local manager = GamepadFrameControlsManager()
+    if not (manager and IsMainFrameRegistered() and f:IsShown()) or InCombatLockdown() then
+        return
+    end
+    if manager:GetActiveFrame() ~= f or (SmartNavigation and SmartNavigation:IsShown()) then
+        return
+    end
+    manager:FrameHidden(f)
+    manager:FrameShown(f)
+
+    local list = DropDownList1
+    if list and list:IsShown() and list.dropdown == menuFrame and SmartNavigation then
+        SmartNavigation:OnDropDownShown(list)
+    end
+end
+
+-- Like Blizzard's menus, the open list gets its own "(A) Select  (B) Close"
+-- legend underneath, replacing the legend of the window that opened it.
+local menuLegend, menuLegendOwner
+
+local function SetMenuLegendShown(shown)
+    local owner = menuLegendOwner
+    if shown then
+        local manager = GamepadFrameControlsManager()
+        owner = manager and manager:GetActiveFrame()
+        menuLegendOwner = owner
+        if DropDownList1 then
+            menuLegend = menuLegend or CreateGamepadLegend(DropDownList1, CLOSE, "MyslotMenuFooter")
+        end
+    else
+        menuLegendOwner = nil
+    end
+    if owner and owner.MyslotSetGamepadLegendShown then
+        owner:MyslotSetGamepadLegendShown(not shown)
+    end
+    if menuLegend then
+        if shown then
+            menuLegend:ShowAndActivateBindings()
+            if menuLegend.inputLegend then
+                menuLegend.inputLegend:SetClampedToScreen(true)
+            end
+        else
+            menuLegend:HideAndDeactivateBindings()
+        end
+    end
+end
+
+-- Wait for the list to finish hiding: Blizzard hides the cursor after this runs.
+local function OnGamepadMenuHidden()
+    SetMenuLegendShown(false)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, RefocusGamepadFrame)
+    else
+        RefocusGamepadFrame()
+    end
+end
+
+-- Closing the list from Myslot code while the cursor is on it would hide the
+-- cursor in Myslot's context, tainting Blizzard's gamepad bindings (like hiding
+-- the window, see f:Hide). Move the cursor back to the window that opened the
+-- list through the protected HandlePanelOpen first, then close the list.
+local function CloseGamepadMenu()
+    local manager = GamepadFrameControlsManager()
+    local owner = manager and manager:GetActiveFrame()
+    if owner and SmartNavigation and not InCombatLockdown() then
+        SmartNavigation:HandlePanelOpen(owner)
+    end
+    CloseDropDownMenus()
+end
+
+-- The gamepad's back button (B) closes the list through this handler. Lists of
+-- other addons share the frame; leave those alone.
+local function OnGamepadMenuBack(list)
+    if list.dropdown ~= menuFrame then
+        return false
+    end
+    CloseGamepadMenu()
+    return true
+end
+
+local function ShowGamepadMenu(list, owner)
+    -- Entries close the list themselves (see CloseGamepadMenu) instead of letting
+    -- UIDropDownMenu do it.
+    for _, info in ipairs(list) do
+        if info.func and not info.keepShownOnClick then
+            local func = info.func
+            info.keepShownOnClick = true
+            info.func = function(...)
+                func(...)
+                CloseGamepadMenu()
+            end
+        end
+    end
+
+    menuFrame.onHide = OnGamepadMenuHidden
+    UIDropDownMenu_Initialize(menuFrame, function(_, level)
+        for _, info in ipairs(list) do
+            UIDropDownMenu_AddButton(info, level)
+        end
+    end, "MENU")
+    ToggleDropDownMenu(1, nil, menuFrame, owner or "cursor", 0, 0)
+    local dropdown = DropDownList1
+    if dropdown then
+        dropdown.SmartNavigationCloseHandler = OnGamepadMenuBack
+
+        -- SmartNavigation re-anchors lists about 220px beside the selected button
+        -- (AnchorDropDown). Pin it under the button that opened it instead, or
+        -- above it when there is no room below.
+        if type(owner) == "table" and owner.GetBottom and dropdown:IsShown() then
+            local bottom, height = owner:GetBottom(), dropdown:GetHeight()
+            local scale = (owner:GetEffectiveScale() or 1) / (dropdown:GetEffectiveScale() or 1)
+            dropdown:ClearAllPoints()
+            if bottom and height and bottom * scale - height < 0 then
+                dropdown:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 0)
+            else
+                dropdown:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, 0)
+            end
+        end
+
+        if dropdown:IsShown() then
+            SetMenuLegendShown(true)
+        end
+    end
+end
+
+-- EasyMenu-style entries (what CreateSettingMenu builds), with submenus inlined.
+local function FlattenMenu(settings, list, indent)
+    list = list or {}
+    indent = indent or ""
+    for _, m in ipairs(settings) do
+        local info = {}
+        for k, v in pairs(m) do
+            info[k] = v
+        end
+        info.hasArrow, info.menuList = nil, nil
+        info.text = indent .. (m.text or "")
+        list[#list + 1] = info
+        if m.menuList then
+            FlattenMenu(m.menuList, list, indent .. GAMEPAD_MENU_INDENT)
+        end
+    end
+    return list
+end
+
+-- Runs a Menu generator against a stand-in for the parts of the description API
+-- Myslot's generators use, producing a flat UIDropDownMenu list.
+local function RecordMenu(generator, owner)
+    local list = {}
+
+    local function Node(indent)
+        local node = {}
+        local function Add(info)
+            info.text = indent .. (info.text or "")
+            list[#list + 1] = info
+            local child = Node(indent .. GAMEPAD_MENU_INDENT)
+            function child:SetEnabled(enabled) info.disabled = not enabled end
+            function child:SetShouldRespondIfSubmenu() end
+            return child
+        end
+        local function Checked(isSelected)
+            return function() return isSelected() and true or false end
+        end
+
+        function node:CreateTitle(text)
+            return Add({ text = text, isTitle = true, notCheckable = true })
+        end
+        function node:CreateDivider()
+            return Add({ text = "", isTitle = true, notCheckable = true })
+        end
+        function node:CreateButton(text, onClick)
+            local info = { text = text, notCheckable = true }
+            if onClick then
+                info.func = function() onClick() end
+            else
+                info.isTitle = true
+            end
+            return Add(info)
+        end
+        function node:CreateCheckbox(text, isSelected, onSelect)
+            return Add({ text = text, isNotRadio = true, checked = Checked(isSelected), func = function() onSelect() end })
+        end
+        function node:CreateRadio(text, isSelected, onSelect)
+            return Add({ text = text, checked = Checked(isSelected), func = function() onSelect() end })
+        end
+        return node
+    end
+
+    generator(owner, Node(""))
+    return list
+end
+-- }}}
+
 -- Always use the modern Menu API (Blizzard_Menu ships on every flavor, 1.x ->
--- retail), so the import/export popups match the loadout dropdown's look.
+-- retail), so the import/export popups match the loadout dropdown's look, except
+-- on the gamepad UI (see GamepadMenu).
 local EasyMenu = function (settings, owner)
+    if UseGamepadMenus() then
+        ShowGamepadMenu(FlattenMenu(settings), owner)
+        return
+    end
     MenuUtil.CreateContextMenu(owner or UIParent, function(ownerRegion, rootDescription)
         DrawMenu(rootDescription, settings)
     end)
@@ -858,12 +1477,12 @@ do
             RefreshTalentBar()
         end
 
-        StaticPopupDialogs["MYSLOT_MSGBOX"].text = warning
+        Dialogs["MYSLOT_MSGBOX"].text = warning
             and (L["Are you SURE to import ?"] .. "\n\n" .. RED_FONT_COLOR:WrapTextInColorCode(warning))
             or L["Are you SURE to import ?"]
 
-        StaticPopupDialogs["MYSLOT_MSGBOX"].OnAccept = function()
-            StaticPopup_Hide("MYSLOT_MSGBOX")
+        Dialogs["MYSLOT_MSGBOX"].OnAccept = function()
+            MySlot:HidePopup("MYSLOT_MSGBOX")
 
             MySlot:Print(L["Starting backup..."])
             local backup = MySlot:Export(BackupOpt())
@@ -907,7 +1526,7 @@ do
                 })
             end, SetImportProgress, HideImportProgress)
         end
-        StaticPopup_Show("MYSLOT_MSGBOX")
+        MySlot:ShowPopup("MYSLOT_MSGBOX")
     end)
 
     local ba = CreateFrame("Button", nil, f, "GameMenuButtonTemplate")
@@ -1565,6 +2184,10 @@ RegEvent("ADDON_LOADED", function()
             if not t:IsVisible() then
                 return
             end
+            if UseGamepadMenus() then
+                ShowGamepadMenu(RecordMenu(generator, t), t)
+                return
+            end
             -- Pin the menu directly below the button (left-aligned), like the
             -- keybinding dropdown, instead of cursor-anchoring it.
             local description = MenuUtil.CreateRootMenuDescription(MenuVariants.GetDefaultMenuMixin())
@@ -1582,9 +2205,9 @@ RegEvent("ADDON_LOADED", function()
 
         local popctx = {}
 
-        StaticPopupDialogs["MYSLOT_EXPORT_TITLE"].OnShow = function(self)
+        Dialogs["MYSLOT_EXPORT_TITLE"].OnShow = function(self)
             local c = popctx.current
-            local editBox = self.GetEditBox and self:GetEditBox() or self.editBox
+            local editBox = self:GetEditBox()
             if c and exports[c] then
                 editBox:SetText(exports[c].name or "")
             end
@@ -1592,9 +2215,9 @@ RegEvent("ADDON_LOADED", function()
         end
 
 
-        StaticPopupDialogs["MYSLOT_EXPORT_TITLE"].OnAccept = function(self)
+        Dialogs["MYSLOT_EXPORT_TITLE"].OnAccept = function(self)
             local c = popctx.current
-            local editBox = self.GetEditBox and self:GetEditBox() or self.editBox
+            local editBox = self:GetEditBox()
             -- if c then rename
             if c and exports[c] then
                 local n = editBox:GetText()
@@ -1620,7 +2243,7 @@ RegEvent("ADDON_LOADED", function()
             b:SetText(NEW)
             b:SetScript("OnClick", function()
                 popctx.current = nil
-                StaticPopup_Show("MYSLOT_EXPORT_TITLE")
+                MySlot:ShowPopup("MYSLOT_EXPORT_TITLE")
             end)
         end
 
@@ -1643,8 +2266,8 @@ RegEvent("ADDON_LOADED", function()
                 local c = selectedIdx
 
                 if c then
-                    StaticPopupDialogs["MYSLOT_CONFIRM_DELETE"].OnAccept = function()
-                        StaticPopup_Hide("MYSLOT_CONFIRM_DELETE")
+                    Dialogs["MYSLOT_CONFIRM_DELETE"].OnAccept = function()
+                        MySlot:HidePopup("MYSLOT_CONFIRM_DELETE")
                         table.remove(exports, c)
 
                         if #exports == 0 then
@@ -1654,7 +2277,7 @@ RegEvent("ADDON_LOADED", function()
                             selectLoadout(#exports)
                         end
                     end
-                    StaticPopup_Show("MYSLOT_CONFIRM_DELETE", exports[c].name)
+                    MySlot:ShowPopup("MYSLOT_CONFIRM_DELETE", exports[c].name)
                 end
             end)
         end
@@ -1670,7 +2293,7 @@ RegEvent("ADDON_LOADED", function()
 
                 if c and exports[c] then
                     popctx.current = c
-                    StaticPopup_Show("MYSLOT_EXPORT_TITLE")
+                    MySlot:ShowPopup("MYSLOT_EXPORT_TITLE")
                 end
             end)
         end
@@ -1773,7 +2396,7 @@ RegEvent("ADDON_LOADED", function()
                 return processIncoming()
             end
 
-            local dialog = StaticPopupDialogs["MYSLOT_REPLACE_TEXT"]
+            local dialog = Dialogs["MYSLOT_REPLACE_TEXT"]
             local function done()
                 prompting = false
                 C_Timer.After(0, processIncoming)
@@ -1794,7 +2417,7 @@ RegEvent("ADDON_LOADED", function()
             end
 
             prompting = true
-            if not StaticPopup_Show("MYSLOT_REPLACE_TEXT", item.title) then
+            if not MySlot:ShowPopup("MYSLOT_REPLACE_TEXT", item.title) then
                 -- No popup slot free right now; try again shortly.
                 prompting = false
                 table.insert(incoming, 1, item)
@@ -1823,7 +2446,11 @@ RegEvent("ADDON_LOADED", function()
             type = "launcher",
             icon = "Interface\\MacroFrame\\MacroFrame-Icon",
             OnClick = function()
-                f:SetShown(not f:IsShown())
+                if f:IsShown() then
+                    f:Hide()
+                else
+                    f:Show()
+                end
             end,
             OnTooltipShow = function(tooltip)
                 tooltip:AddLine(L["Myslot"])
@@ -1932,54 +2559,6 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
 end
 SLASH_MYSLOT1 = "/MYSLOT"
 
-StaticPopupDialogs["MYSLOT_MSGBOX"] = {
-    text = L["Are you SURE to import ?"],
-    button1 = ACCEPT,
-    button2 = CANCEL,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-}
-
-StaticPopupDialogs["MYSLOT_EXPORT_TITLE"] = {
-    text = L["Name of exported text"],
-    button1 = ACCEPT,
-    button2 = CANCEL,
-    hasEditBox = true,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-    OnAccept = function()
-    end,
-    OnShow = function()
-    end,
-}
-
-StaticPopupDialogs["MYSLOT_CONFIRM_DELETE"] = {
-    text = L["Are you SURE to delete '%s'?"],
-    button1 = ACCEPT,
-    button2 = CANCEL,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-}
-
-StaticPopupDialogs["MYSLOT_RELOAD_COOLDOWN"] = {
-    text = L["Cooldown Manager changes take effect after you reload the UI. Reload now?"],
-    button1 = RELOADUI,
-    button2 = L["Later"],
-    OnAccept = function()
-        C_UI.Reload()
-    end,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-}
-
 -- Shows the current spec's Cooldown Manager layout as text to paste into
 -- Blizzard's own Import Layout dialog, which applies it without a reload.
 -- (CopyToClipboard is protected, so the user copies it with Ctrl+C.)
@@ -1989,36 +2568,5 @@ function MySlot:ShowCooldownApplyNow()
         self:Print(L["Nothing to apply: the imported profile has no Cooldown Manager layout for your current specialization."])
         return
     end
-    StaticPopup_Show("MYSLOT_COOLDOWN_APPLY_NOW", nil, nil, importString)
+    MySlot:ShowPopup("MYSLOT_COOLDOWN_APPLY_NOW", nil, nil, importString)
 end
-
-StaticPopupDialogs["MYSLOT_COOLDOWN_APPLY_NOW"] = {
-    text = L["To apply your current specialization's Cooldown Manager layout now: copy the text below (Ctrl+C), open the Cooldown Manager (/cdm), choose Import Layout from its settings menu, paste it, name it, then select it and click Save. Otherwise the whole imported layout takes effect the next time you log in or /reload."],
-    button1 = CLOSE,
-    hasEditBox = true,
-    editBoxWidth = 350,
-    maxLetters = 0,
-    OnShow = function(self, data)
-        local editBox = self.GetEditBox and self:GetEditBox() or self.editBox
-        editBox:SetText(data or "")
-        editBox:HighlightText()
-        editBox:SetFocus()
-    end,
-    EditBoxOnEscapePressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-}
-
-StaticPopupDialogs["MYSLOT_REPLACE_TEXT"] = {
-    text = L["Replace the unsaved text with the received profile '%s'? Your unsaved changes will be lost."],
-    button1 = ACCEPT,
-    button2 = CANCEL,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    multiple = 0,
-}

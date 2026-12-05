@@ -289,9 +289,8 @@ T.describe("Export/Import round-trip", function()
         Host.reset()
 
         local shown = {}
-        local savedShow, savedDialogs = _G.StaticPopup_Show, _G.StaticPopupDialogs
-        _G.StaticPopupDialogs = { MYSLOT_RELOAD_COOLDOWN = {} }
-        _G.StaticPopup_Show = function(which) shown[#shown + 1] = which end
+        local savedShow = MySlot.ShowPopup
+        MySlot.ShowPopup = function(_, which) shown[#shown + 1] = which end
 
         local ok, err = pcall(function()
             local before = _G.WowStub.cooldown_layout
@@ -311,7 +310,7 @@ T.describe("Export/Import round-trip", function()
             T.assert.equal(1, #shown)
         end)
 
-        _G.StaticPopup_Show, _G.StaticPopupDialogs = savedShow, savedDialogs
+        MySlot.ShowPopup = savedShow
         if not ok then error(err, 0) end
     end)
 

@@ -4,11 +4,26 @@
 
 return function(MySlot)
     local frames = {}
+    local events = {}
     local function frame()
-        local widget = { scripts = {}, enabled = true }
+        local widget = { scripts = {}, hooks = {}, enabled = true, shown = true }
         function widget:SetText(text) self.text = text end
         function widget:GetText() return self.text or "" end
         function widget:SetScript(event, fn) self.scripts[event] = fn end
+        function widget:HookScript(event, fn)
+            self.hooks[event] = self.hooks[event] or {}
+            table.insert(self.hooks[event], fn)
+        end
+        local function fire(self, event)
+            for _, fn in ipairs(self.hooks[event] or {}) do fn(self) end
+        end
+        function widget:IsShown() return self.shown end
+        function widget:Show()
+            if not self.shown then self.shown = true; fire(self, "OnShow") end
+        end
+        function widget:Hide()
+            if self.shown then self.shown = false; fire(self, "OnHide") end
+        end
         function widget:SetPoint(point, relative) self.relative = relative end
         function widget:Enable() self.enabled = true end
         function widget:Disable() self.enabled = false end
@@ -42,14 +57,17 @@ return function(MySlot)
     local prefix = assert(source:match('^(.-)\nRegEvent%("ADDON_LOADED", function%(%)'))
 
     local addon = setmetatable({}, { __index = MySlot })
+    function addon.regevent(event, cb)
+        events[event] = events[event] or {}
+        table.insert(events[event], cb)
+    end
     function addon:RunAsync(fn, progress, done)
         fn()
         done(true)
     end
     local env = {
-        StaticPopupDialogs = { MYSLOT_MSGBOX = {} },
-        StaticPopup_Show = function() end,
-        StaticPopup_Hide = function() end,
+        StaticPopup_Show = function() error("Blizzard static popup used") end,
+        StaticPopup_Hide = function() error("Blizzard static popup used") end,
         UIDropDownMenu_RefreshAll = function() end,
         time = os.time,
         MyslotExports = { backups = {} },
@@ -79,14 +97,16 @@ return function(MySlot)
     local chunk = assert(loadstring(prefix .. [[
         exportEditbox = harnessEdit
         infolabel = harnessInfo
-        return CreateSettingMenu, AllSettingMenuIgnored
+        return CreateSettingMenu, AllSettingMenuIgnored, RecordMenu, ShowGamepadMenu, popup
     ]], "@gui.lua"))
     setfenv(chunk, env)
     env.addon = addon
-    env.createMenu, env.allIgnored = chunk("Myslot", addon)
+    env.events = events
+    env.createMenu, env.allIgnored, env.recordMenu, env.showGamepadMenu, env.gamepadPopup = chunk("Myslot", addon)
     for _, widget in ipairs(frames) do
         if widget.text == MySlot.L["Export"] then env.exportButton = widget end
         if widget.text == MySlot.L["Import"] then env.importButton = widget end
+        if widget.text == "OPTIONS" then env.optionsButton = widget end
     end
     for _, widget in ipairs(frames) do
         if widget.relative == env.exportButton then env.exportArrow = widget end

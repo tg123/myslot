@@ -1850,8 +1850,8 @@ function MySlot:AnnounceCooldownManagerPending()
     end
     self:Print(msg)
 
-    if StaticPopup_Show and StaticPopupDialogs and StaticPopupDialogs["MYSLOT_RELOAD_COOLDOWN"] then
-        StaticPopup_Show("MYSLOT_RELOAD_COOLDOWN")
+    if self.ShowPopup then
+        self:ShowPopup("MYSLOT_RELOAD_COOLDOWN")
     end
 end
 

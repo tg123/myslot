@@ -455,6 +455,23 @@ local function HandleRequest(target, label, id, profile)
     MySlot:Print((L["Sending profile '%s' to %s..."]):format(profile, label))
 end
 
+-- On the gamepad UI, putting text into the chat box from Myslot code focuses it
+-- (InsertLink and OpenChat both call SetFocus), which runs the chat box's focus
+-- handler as Myslot: the active-chat state and the controller hand-off take
+-- Myslot's taint, and closing chat later gets blocked. So the tag waits until
+-- the player opens chat; Blizzard reports that through an isolated callback, and
+-- inserting text doesn't change focus.
+local pendingChatTag
+local chatFocusHooked = false
+
+local function OnChatFocusGained(_, editBox)
+    local tag = pendingChatTag
+    pendingChatTag = nil
+    if tag and editBox and editBox.Insert then
+        editBox:Insert(tag)
+    end
+end
+
 function Share.LinkProfile(name, value)
     if type(value) ~= "string" or value == "" then
         MySlot:Print(L["Nothing to share, save the profile first"])
@@ -465,6 +482,17 @@ function Share.LinkProfile(name, value)
     linked[profile] = value
 
     local tag = Share.FormatTag(Share.SanitizePlayer(UnitName("player")), profile)
+
+    if MySlot.IsGamepadUI and MySlot:IsGamepadUI() and EventRegistry and EventRegistry.RegisterCallback then
+        if not chatFocusHooked then
+            chatFocusHooked = true
+            EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusGained", OnChatFocusGained, Share)
+        end
+        pendingChatTag = tag
+        MySlot:Print(L["The link to profile '%s' is ready: open chat and it will be added."]:format(profile))
+        return
+    end
+
     local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
     if insert and insert(tag) then
         return
