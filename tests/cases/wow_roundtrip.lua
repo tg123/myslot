@@ -821,7 +821,7 @@ T.describe("in-game: cooldown manager round-trip (via WoW API)", function()
         MySlot:RecoverData(msg, { actionOpt = opt })
         local imported = C_CooldownViewer.GetLayoutData()
         MySlot:SetCooldownManagerLayout(original)
-        StaticPopup_Hide("MYSLOT_RELOAD_COOLDOWN")
+        MySlot:HidePopup("MYSLOT_RELOAD_COOLDOWN")
 
         T.assert.is_true(imported ~= nil and imported ~= "", "imported layout was not written")
     end))
@@ -830,18 +830,46 @@ T.describe("in-game: cooldown manager round-trip (via WoW API)", function()
         if not MySlot:IsCooldownManagerSupported() then
             T.skip("no cooldown manager support")
         end
+        -- Clear only writes a layout when it has something to hide. Start from
+        -- Blizzard's default layout and skip when it shows no learned cooldown
+        -- (e.g. WoW Forever, which loads the Cooldown Manager but may have none).
+        local category = Enum and Enum.CooldownViewerCategory
+        local hideByDefault = Enum and Enum.CooldownSetSpellFlags
+            and Enum.CooldownSetSpellFlags.HideByDefault or 0
+        local function has_shown_cooldown()
+            if not (category and C_CooldownViewer.GetCooldownViewerCategorySet
+                and C_CooldownViewer.GetCooldownViewerCooldownInfo) then
+                return false
+            end
+            for _, cat in ipairs({ category.Essential, category.Utility,
+                category.TrackedBuff, category.TrackedBar }) do
+                for _, id in ipairs(C_CooldownViewer.GetCooldownViewerCategorySet(cat, true) or {}) do
+                    local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(id)
+                    if info and info.isKnown and bit.band(info.flags or 0, hideByDefault) == 0 then
+                        return true
+                    end
+                end
+            end
+            return false
+        end
+        if not has_shown_cooldown() then
+            T.skip("no learned cooldown shown by the default layout")
+        end
+
+        -- Host.snapshot() does not cover the Cooldown Manager, so put the real
+        -- layout back before asserting.
         local before = C_CooldownViewer.GetLayoutData()
+        MySlot:SetCooldownManagerLayout("")
 
         MySlot:Clear("COOLDOWNMANAGER")
 
         -- The cleared layout is only visible after a reload, so just check that a
-        -- new blob was written to the datastore. Host.snapshot() does not cover the
-        -- Cooldown Manager, so put the real layout back before asserting.
+        -- new blob was written to the datastore.
         local after = C_CooldownViewer.GetLayoutData()
         MySlot:SetCooldownManagerLayout(before or "")
 
         T.assert.not_nil(after)
-        T.assert.is_true(after ~= "" and after ~= before, "cleared layout was not written")
+        T.assert.is_true(after ~= "", "cleared layout was not written")
     end))
 end)
 

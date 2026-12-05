@@ -4,6 +4,39 @@ local Host = MySlot.host
 local Share = MySlot.share
 
 T.describe("share: chat tags and links", function()
+    T.it("waits for the player to open chat on the gamepad UI (taint)", function()
+        if Host.in_wow then T.skip("CI-only (stub-backed)") end
+        local saved = {
+            gamepad = MySlot.IsGamepadUI, registry = _G.EventRegistry,
+            util = _G.ChatFrameUtil, insert = _G.ChatEdit_InsertLink, open = _G.ChatFrame_OpenChat,
+        }
+        local callback
+        _G.EventRegistry = { RegisterCallback = function(_, event, fn)
+            T.assert.equal("ChatFrame.OnEditBoxFocusGained", event)
+            T.assert.equal(nil, callback) -- registered once
+            callback = fn
+        end }
+        -- Focusing chat from Myslot code taints the chat box and the controller.
+        local function forbidden() error("chat focused from Myslot code") end
+        _G.ChatFrameUtil = { InsertLink = forbidden, OpenChat = forbidden }
+        _G.ChatEdit_InsertLink, _G.ChatFrame_OpenChat = forbidden, forbidden
+        MySlot.IsGamepadUI = function() return true end
+
+        local ok, err = pcall(function()
+            Share.LinkProfile("Main", "x")
+            Share.LinkProfile("Main", "x") -- a second Share replaces the waiting tag
+            local inserted = {}
+            local editBox = { Insert = function(_, text) inserted[#inserted + 1] = text end }
+            callback(nil, editBox)
+            callback(nil, editBox) -- inserted only once
+            T.assert.equal(1, #inserted)
+            T.assert.is_true(inserted[1]:find("%[Myslot: .+ %- Main%]") ~= nil)
+        end)
+
+        MySlot.IsGamepadUI, _G.EventRegistry = saved.gamepad, saved.registry
+        _G.ChatFrameUtil, _G.ChatEdit_InsertLink, _G.ChatFrame_OpenChat = saved.util, saved.insert, saved.open
+        if not ok then error(err, 0) end
+    end)
     T.it("sanitizes profile names for chat", function()
         T.assert.equal("Raid Main", Share.SanitizeName("  Raid]\n[Main|  "))
         T.assert.equal("a b", Share.SanitizeName("a\t\tb"))
