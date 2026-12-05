@@ -269,6 +269,16 @@ T.describe("GUI", function()
 
         -- Submenus are inlined, indented, below their parent, and still toggle.
         local parent, at = shown:Find(MySlot.L["Key Binding"])
+        while not parent do
+            local nextPage = shown.items[#shown.items]
+            T.assert.is_true(nextPage.text:find("^NEXT") ~= nil)
+            click(nextPage)
+            for _, info in ipairs(shown.items) do
+                T.assert.equal(nil, info.hasArrow)
+                T.assert.equal(nil, info.menuList)
+            end
+            parent, at = shown:Find(MySlot.L["Key Binding"])
+        end
         local child = shown:Find("    " .. MySlot.L["Keyboard"])
         T.assert.not_nil(parent)
         T.assert.equal(child, shown.items[at + 1])
@@ -321,6 +331,81 @@ T.describe("GUI", function()
         T.assert.equal(owner, calls[from][2])
         T.assert.equal("CloseDropDownMenus", calls[from + 1] and calls[from + 1][1])
     end
+
+    T.it("hands the controller back to the options window when its gamepad menu closes", ci(function(ui)
+        local calls, state = gamepadUI(ui)
+        local shown = legacyMenus(ui)
+        local list = { { text = "Pick", notCheckable = true, func = function() end } }
+        local win = ui.CreateFrame()
+        win:Hide()
+        ui.addon.AttachGamepadFrame(win)
+        win:Show()
+        state.active = win
+        ui.showGamepadMenu(list, ui.CreateFrame())
+        local before = #calls
+        shown.onHide(2)
+        T.assert.equal("FrameHidden", calls[before + 1] and calls[before + 1][1])
+        T.assert.equal(win, calls[before + 1][2])
+        T.assert.equal("FrameShown", calls[before + 2] and calls[before + 2][1])
+        T.assert.equal(win, calls[before + 2][2])
+
+        -- Blizzard's windows (the Settings panel) are left to Blizzard.
+        state.active = ui.CreateFrame()
+        ui.showGamepadMenu(list, ui.CreateFrame())
+        before = #calls
+        shown.onHide(2)
+        T.assert.equal(before, #calls)
+    end))
+
+    T.it("pages long gamepad menus so they stay on screen", ci(function(ui)
+        local calls, state = gamepadUI(ui)
+        local shown = legacyMenus(ui)
+        local f = ui.addon.MainFrame
+        f:Show()
+        state.active = f
+        local picked
+        local list = {}
+        for i = 1, 40 do
+            list[i] = { text = "Item " .. i, notCheckable = true, func = function() picked = i end }
+        end
+        list[15] = { text = "Section", isTitle = true, notCheckable = true }
+        local function texts()
+            local out = {}
+            for i, info in ipairs(shown.items) do out[i] = info.text end
+            return table.concat(out, "|", 1, 2) .. "|" .. out[#out] .. "|" .. #out
+        end
+
+        ui.showGamepadMenu(list, ui.importArrow)
+        -- A section title is not left at the bottom of a page.
+        T.assert.equal("Item 1|Item 2|NEXT (2/3)|15", texts())
+
+        local nextButton = {}
+        local ok, err = pcall(function()
+            rawset(_G, "DropDownList1Button17", nextButton)
+            local before = #calls
+            click(shown.items[15])
+            assertClosedSecurely(calls, before + 1, f)
+            T.assert.equal("PREVIOUS (1/3)|Section|NEXT (3/3)|17", texts())
+            T.assert.equal(ui.importArrow, shown.anchor)
+            -- The cursor stays on the paging entry, to page on with A.
+            T.assert.equal("SetTargetButtonForFrame", calls[#calls][1])
+            T.assert.equal(nextButton, calls[#calls][3])
+        end)
+        rawset(_G, "DropDownList1Button17", nil)
+        assert(ok, err)
+
+        click(shown.items[17])
+        T.assert.equal("PREVIOUS (2/3)|Item 30|Item 40|12", texts())
+        local before = #calls
+        click(shown:Find("Item 30"))
+        T.assert.equal(30, picked)
+        assertClosedSecurely(calls, before + 1, f)
+
+        -- Not reopened for a window closed in the meantime.
+        ui.importArrow:Hide()
+        click(shown.items[1])
+        T.assert.is_false(ui.DropDownList1:IsShown())
+    end))
 
     T.it("closes a gamepad menu with the back button", ci(function(ui)
         local calls, state = gamepadUI(ui)
@@ -605,16 +690,22 @@ T.describe("GUI", function()
         popup.scripts.OnKeyDown(popup, "A") -- other keys reach the game
         T.assert.is_true(propagate[1])
         T.assert.is_true(popup:IsShown())
+        local timers = {}
+        ui.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
         popup.scripts.OnKeyDown(popup, "ESCAPE") -- Esc is consumed and cancels
+        T.assert.equal(2, #propagate)
         T.assert.is_false(propagate[2])
         T.assert.is_false(popup:IsShown())
         T.assert.equal(1, cancelled)
+        timers[1]() -- after the key, pass-through is back on for the next dialog
+        T.assert.is_true(propagate[3])
 
         -- In combat the pass-through choice is restricted: leave it alone.
         ui.addon:ShowPopup("MYSLOT_TEST_ESC")
         state.combat = true
         popup.scripts.OnKeyDown(popup, "ESCAPE")
-        T.assert.equal(2, #propagate)
+        timers[2]()
+        T.assert.equal(3, #propagate)
         T.assert.is_false(popup:IsShown())
     end))
 

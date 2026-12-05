@@ -59,7 +59,7 @@ end
 -- panel opens, before this page is shown, so the cursor never reaches these
 -- options. Rescan once the page is in place (RefreshButtonGroups is allowed out
 -- of combat).
-f:HookScript("OnShow", function()
+local function SetupGamepadNavigation()
     if not MySlot:IsGamepadUI() then
         return
     end
@@ -76,6 +76,14 @@ f:HookScript("OnShow", function()
             SmartNavigation:RefreshButtonGroups(SettingsPanel)
         end
     end)
+end
+f:HookScript("OnShow", SetupGamepadNavigation)
+
+-- Both steps are skipped in combat; redo them if the page is still open after.
+RegEvent("PLAYER_REGEN_ENABLED", function()
+    if f:IsVisible() then
+        SetupGamepadNavigation()
+    end
 end)
 
 -- Myslot's own window for these options (the main window's Options button): the

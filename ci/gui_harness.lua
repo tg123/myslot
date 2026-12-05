@@ -18,6 +18,7 @@ return function(MySlot)
             for _, fn in ipairs(self.hooks[event] or {}) do fn(self) end
         end
         function widget:IsShown() return self.shown end
+        function widget:IsVisible() return self.shown end
         function widget:Show()
             if not self.shown then self.shown = true; fire(self, "OnShow") end
         end

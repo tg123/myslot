@@ -74,7 +74,8 @@ end
 -- Registers frame with the gamepad UI while it is shown. B calls onBack (default:
 -- hide); backLabel names it in the button legend (default: Blizzard's "Back"),
 -- false for no legend. A popup hands the controller back to the frame that had it
--- when it closes. Returns a function telling whether the frame is registered.
+-- when it closes. Other frames get frame:MyslotIsGamepadRegistered(), telling
+-- whether the frame is registered (see RefocusGamepadFrame).
 local function AttachGamepadFrame(frame, onBack, backLabel, isPopup)
     local registered = false
 
@@ -160,12 +161,14 @@ local function AttachGamepadFrame(frame, onBack, backLabel, isPopup)
         SetLegendShown(self, false)
     end
 
-    return function()
-        return registered
+    if not isPopup then
+        function frame:MyslotIsGamepadRegistered()
+            return registered
+        end
     end
 end
 
-local IsMainFrameRegistered = AttachGamepadFrame(f, nil, CLOSE)
+AttachGamepadFrame(f, nil, CLOSE)
 
 MySlot.AttachGamepadFrame = AttachGamepadFrame
 function MySlot:IsGamepadUI()
@@ -277,7 +280,15 @@ AttachGamepadFrame(popup, CancelPopup, false, true)
 -- UISpecialFrames) writes into tables every Esc reads, so the game menu would
 -- open tainted afterwards. Other keys pass through to the game. Choosing whether
 -- a key passes through is restricted in combat; then Esc also reaches the game.
+-- So pass-through stays on whenever the dialog is idle: a dialog shown in combat
+-- must not swallow the keys.
+local function RestorePopupKeyPassThrough()
+    if not InCombatLockdown() then
+        popup:SetPropagateKeyboardInput(true)
+    end
+end
 popup:EnableKeyboard(true)
+RestorePopupKeyPassThrough()
 popup:SetScript("OnKeyDown", function(self, key)
     local isEscape = key == "ESCAPE"
     if not InCombatLockdown() then
@@ -285,6 +296,10 @@ popup:SetScript("OnKeyDown", function(self, key)
     end
     if isEscape then
         CancelPopup()
+        -- The choice applies when this handler returns, so restore it after.
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0, RestorePopupKeyPassThrough)
+        end
     end
 end)
 
@@ -1066,19 +1081,27 @@ local function UseGamepadMenus()
 end
 
 -- A closing list hides the controller cursor, and Blizzard does not hand it back
--- to a window that is already focused, so re-register the window (and point the
--- cursor at our list if a rebuild reopened it). Only when nothing else holds the
--- controller, e.g. a static popup opened from a menu entry.
+-- to a window that is already focused, so re-register the Myslot window that had
+-- the controller when the list opened (and point the cursor at our list if a
+-- rebuild reopened it). Only when nothing else holds the controller, e.g. a static
+-- popup opened from a menu entry. Blizzard's windows (the Settings panel) are
+-- left to Blizzard.
+local menuFocusOwner
+
 local function RefocusGamepadFrame()
     local manager = GamepadFrameControlsManager()
-    if not (manager and IsMainFrameRegistered() and f:IsShown()) or InCombatLockdown() then
+    local owner = menuFocusOwner
+    if not (manager and owner and owner.MyslotIsGamepadRegistered) or InCombatLockdown() then
         return
     end
-    if manager:GetActiveFrame() ~= f or (SmartNavigation and SmartNavigation:IsShown()) then
+    if not (owner:MyslotIsGamepadRegistered() and owner:IsShown()) then
         return
     end
-    manager:FrameHidden(f)
-    manager:FrameShown(f)
+    if manager:GetActiveFrame() ~= owner or (SmartNavigation and SmartNavigation:IsShown()) then
+        return
+    end
+    manager:FrameHidden(owner)
+    manager:FrameShown(owner)
 
     local list = DropDownList1
     if list and list:IsShown() and list.dropdown == menuFrame and SmartNavigation then
@@ -1150,7 +1173,31 @@ local function OnGamepadMenuBack(list)
     return true
 end
 
-local function ShowGamepadMenu(list, owner)
+-- Long lists (the import menu with CLEAR before Import, up to 100 loadouts) would
+-- run off the screen, and the legacy list does not scroll, so they are split into
+-- pages of at most this many entries, plus Previous/Next entries. Keeps the list
+-- within half the screen, so the room under or above its button fits it.
+local GAMEPAD_MENU_PAGE_SIZE = 15
+
+local function PaginateMenu(list)
+    local pages, page = {}, {}
+    for i, info in ipairs(list) do
+        page[#page + 1] = info
+        if #page >= GAMEPAD_MENU_PAGE_SIZE and list[i + 1] then
+            -- Don't leave a section title at the bottom of a page.
+            local carry
+            if info.isTitle and #page > 1 then
+                carry = table.remove(page)
+            end
+            pages[#pages + 1] = page
+            page = { carry }
+        end
+    end
+    pages[#pages + 1] = page
+    return pages
+end
+
+local function ShowGamepadMenu(list, owner, page, focus)
     -- Entries close the list themselves (see CloseGamepadMenu) instead of letting
     -- UIDropDownMenu do it.
     for _, info in ipairs(list) do
@@ -1164,9 +1211,63 @@ local function ShowGamepadMenu(list, owner)
         end
     end
 
+    local entries, focusIndex = list, nil
+    if #list > GAMEPAD_MENU_PAGE_SIZE then
+        local pages = PaginateMenu(list)
+        page = math.min(math.max(page or 1, 1), #pages)
+        entries = {}
+
+        -- Rebuilt like the loadout menu's sort/filter entries: closed, then
+        -- reopened a frame later, with the cursor back on the paging entry.
+        local function PageEntry(text, to, which)
+            return {
+                text = ("%s (%d/%d)"):format(text, to, #pages),
+                notCheckable = true,
+                keepShownOnClick = true,
+                func = function()
+                    CloseGamepadMenu()
+                    local function Reopen()
+                        if type(owner) == "table" and owner.IsVisible and not owner:IsVisible() then
+                            return
+                        end
+                        ShowGamepadMenu(list, owner, to, which)
+                    end
+                    if C_Timer and C_Timer.After then
+                        C_Timer.After(0, Reopen)
+                    else
+                        Reopen()
+                    end
+                end,
+            }
+        end
+
+        local prevIndex, nextIndex
+        if page > 1 then
+            entries[1] = PageEntry(PREVIOUS or "Previous", page - 1, "prev")
+            prevIndex = 1
+        end
+        for _, info in ipairs(pages[page]) do
+            entries[#entries + 1] = info
+        end
+        if page < #pages then
+            entries[#entries + 1] = PageEntry(NEXT or "Next", page + 1, "next")
+            nextIndex = #entries
+        end
+        if focus == "prev" then
+            focusIndex = prevIndex or nextIndex
+        elseif focus == "next" then
+            focusIndex = nextIndex or prevIndex
+        end
+    end
+
+    -- The Myslot window that has the controller now gets it back when the list
+    -- closes (see RefocusGamepadFrame).
+    local manager = GamepadFrameControlsManager()
+    menuFocusOwner = manager and manager:GetActiveFrame()
+
     menuFrame.onHide = OnGamepadMenuHidden
     UIDropDownMenu_Initialize(menuFrame, function(_, level)
-        for _, info in ipairs(list) do
+        for _, info in ipairs(entries) do
             UIDropDownMenu_AddButton(info, level)
         end
     end, "MENU")
@@ -1187,6 +1288,11 @@ local function ShowGamepadMenu(list, owner)
             else
                 dropdown:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, 0)
             end
+        end
+
+        local target = focusIndex and _G["DropDownList1Button" .. focusIndex]
+        if target and dropdown:IsShown() and SmartNavigation and not InCombatLockdown() then
+            SmartNavigation:SetTargetButtonForFrame(dropdown, target)
         end
 
         if dropdown:IsShown() then
