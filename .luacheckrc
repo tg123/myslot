@@ -79,7 +79,11 @@ read_globals = {
     "DEFAULT_CHAT_FRAME",
     "DELETE",
     "DeleteMacro",
-    "DropDownList1",
+    -- gui.lua hands the gamepad back button (SmartNavigation) a close handler.
+    DropDownList1 = {
+        other_fields = true,
+        fields = { SmartNavigationCloseHandler = { read_only = false } },
+    },
     "Enum",
     "EventRegistry",
     "ExportUtil",
