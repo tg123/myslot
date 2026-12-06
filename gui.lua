@@ -1570,7 +1570,7 @@ do
             InvalidateCurrentTalent()
             local profileTalent = MySlot:ParseTalentString(text)
             local myTalent = CurrentTalentString()
-            if profileTalent and myTalent and profileTalent ~= myTalent then
+            if profileTalent and myTalent and not MySlot:IsSameTalentString(profileTalent, myTalent) then
                 warning = L["The talents of this profile are different from your current talents."]
             end
         end
@@ -1589,6 +1589,12 @@ do
 
         Dialogs["MYSLOT_MSGBOX"].OnAccept = function()
             MySlot:HidePopup("MYSLOT_MSGBOX")
+
+            -- The dialog may have been accepted after combat started.
+            if InCombatLockdown() then
+                MySlot:Print(L["Import is not allowed when you are in combat"])
+                return
+            end
 
             MySlot:Print(L["Starting backup..."])
             local backup = MySlot:Export(BackupOpt())
@@ -1919,7 +1925,7 @@ RegEvent("ADDON_LOADED", function()
             placeholder:SetShown(not profileTalent)
 
             local myTalent = profileTalent and CurrentTalentString()
-            local differ = myTalent and myTalent ~= profileTalent
+            local differ = myTalent and not MySlot:IsSameTalentString(profileTalent, myTalent)
 
             local canApply, why, reason = true, nil, nil
             if differ and not apply.applying then
@@ -1970,7 +1976,7 @@ RegEvent("ADDON_LOADED", function()
             local started, err = MySlot:ApplyTalentString(talent, function(ok, doneErr)
                 SetApplying(false)
                 if ok then
-                    MySlot:Print(L["Talent loadout 'Myslot' is ready, click 'Apply Changes' in the talent window to use it"])
+                    MySlot:Print(L["Talent loadout 'Myslot' is ready: open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'"])
                     if reason == "outdated" then
                         MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree, check them before applying"]))
                     end
@@ -1990,7 +1996,7 @@ RegEvent("ADDON_LOADED", function()
         apply:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(L["Apply talents"])
-            GameTooltip:AddLine(L["Save the talents of this profile as the talent loadout 'Myslot', replacing the previous one, and open it in the talent window. Click 'Apply Changes' there to use it."], 1, 1, 1, true)
+            GameTooltip:AddLine(L["Save the talents of this profile as the talent loadout 'Myslot', replacing the previous one. Then pick it in the talent window's loadout list and click 'Apply Changes' to use it."], 1, 1, 1, true)
             GameTooltip:Show()
         end)
         apply:SetScript("OnLeave", function()

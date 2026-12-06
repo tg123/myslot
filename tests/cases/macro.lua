@@ -224,3 +224,55 @@ T.describe("Macro restore across index shifts (issue #142)", function()
         end)
     end)
 end)
+
+T.describe("Action bars are left alone in combat (issue #157)", function()
+
+    -- Runs fn, then leaves combat even when it fails.
+    local function in_combat_safe(fn)
+        local ok, err = pcall(fn)
+        S.in_combat = false
+        if not ok then error(err, 0) end
+    end
+
+    T.it("stops an import that combat interrupts between frames", function()
+        with_macro_api(function()
+            in_combat_safe(function()
+                local msg = export_bars({ "Alpha", "Zeta" })
+
+                -- Combat starts once the first macro is on the bar.
+                _G.C_Timer = {
+                    After = function(_, cb)
+                        if S.action_bars[1] then S.in_combat = true end
+                        cb()
+                    end,
+                }
+
+                local done
+                MySlot:RunAsync(function()
+                    MySlot:RecoverData(msg, recover_opt())
+                end, nil, function(ok) done = ok end)
+
+                T.assert.equal(true, done)
+                T.assert.equal("Alpha", macro_on_slot(1))
+                T.assert.equal(nil, S.action_bars[2], "slot placed in combat")
+                T.assert.is_true(S.printed[#S.printed]:find("Import stopped", 1, true) ~= nil,
+                    S.printed[#S.printed])
+            end)
+        end)
+    end)
+
+    T.it("refuses to export or clear action bars in combat", function()
+        with_macro_api(function()
+            in_combat_safe(function()
+                S.macros[1] = { name = "Alpha", icon = "INV_MISC_QUESTIONMARK", body = "/say Alpha" }
+                S.action_bars[1] = { type = "macro", index = 1 }
+                S.in_combat = true
+
+                T.assert.equal(nil, MySlot:Export(export_opt()))
+                MySlot:Clear("ACTION", { [1] = true })
+                MySlot:RecoverData({ slot = {} }, recover_opt())
+                T.assert.equal("Alpha", macro_on_slot(1))
+            end)
+        end)
+    end)
+end)

@@ -478,17 +478,7 @@ function MySlot:GetTalentString()
 
     -- 11.0
     if PlayerSpellsFrame_LoadUI then
-        PlayerSpellsFrame_LoadUI()
-
-        -- no talent yet
-        if not PlayerSpellsFrame.TalentsFrame:GetConfigID() then
-            return nil
-        end
-
-        PlayerSpellsFrame.TalentsFrame:UpdateTreeInfo()
-        if PlayerSpellsFrame.TalentsFrame:GetLoadoutExportString() then
-            return PlayerSpellsFrame.TalentsFrame:GetLoadoutExportString()
-        end
+        return self:GetActiveTalentString()
     end
 
     return nil
@@ -551,12 +541,19 @@ end
 -- Talents are loaded the same way Blizzard's own "Import Loadout" dialog does
 -- it: the string is decoded into loadout entries and saved as a new loadout
 -- with C_ClassTalents.ImportLoadout. Once the server has created (and
--- populated) that loadout, the talent window is opened with it selected but
--- not applied, so the player reviews it and clicks "Apply Changes" to commit.
+-- populated) that loadout, the player picks it in the talent window's loadout
+-- list and clicks "Apply Changes" to commit it.
 --
--- Decoding reuses Blizzard's codec (ClassTalentImportExportMixin) through a
--- private copy, so none of PlayerSpellsFrame's own state is touched (and
--- tainted); its decode helpers only ever call each other through self.
+-- Nothing here opens, closes or selects anything in the talent window
+-- (PlayerSpellsFrame): whatever addon code makes it do runs tainted, and
+-- tainted talent window state later taints the action bars, which then fail
+-- in combat (#157). Selecting the loadout from here also raced Blizzard's own
+-- SELECTED_LOADOUT_CHANGED handling, which selects it without loading it, so
+-- "Apply Changes" saved the old talents into it instead.
+--
+-- Decoding and encoding reuse Blizzard's codec (ClassTalentImportExportMixin)
+-- through a private copy for the same reason; its helpers only ever call each
+-- other through self.
 
 -- One stable name, so applying again replaces the previous loadout instead of
 -- filling up the limited list of saved loadouts.
@@ -582,8 +579,107 @@ local function CurrentSpecID()
     return index and GetSpecializationInfo(index) or nil
 end
 
+local function IsTalentWindowShown()
+    return PlayerSpellsFrame and PlayerSpellsFrame:IsShown() or false
+end
+
+-- The tree the talent window (and so every exported string) hashes for the
+-- active config of the current spec.
+local function ActiveTreeID(configID, specID)
+    local configInfo = configID and C_Traits.GetConfigInfo(configID)
+    return configInfo and configInfo.treeIDs and configInfo.treeIDs[1]
+        or (configID and specID and C_ClassTalents.GetTraitTreeForSpec(specID))
+end
+
+-- The loadout string of the active talents, built like the talent window's
+-- export ("Copy to Clipboard") does it. nil when there are no talents yet.
+function MySlot:GetActiveTalentString()
+    local codec = GetTalentCodec()
+    if not (codec and ExportUtil and ExportUtil.MakeExportDataStream and C_Traits and C_ClassTalents) then
+        return nil
+    end
+
+    local configID = C_ClassTalents.GetActiveConfigID()
+    local specID = CurrentSpecID()
+    local treeID = ActiveTreeID(configID, specID)
+    if not (configID and specID and treeID) then
+        return nil
+    end
+
+    local ok, str = pcall(function()
+        local stream = ExportUtil.MakeExportDataStream()
+        codec:WriteLoadoutHeader(stream, C_Traits.GetLoadoutSerializationVersion(), specID, C_Traits.GetTreeHash(treeID))
+        codec:WriteLoadoutContent(stream, configID, treeID)
+        return stream:GetExportString()
+    end)
+    return ok and str or nil
+end
+
+-- Decodes a loadout string into its spec and per-node selections, or nil.
+local function ReadTalentSelections(str)
+    local codec = GetTalentCodec()
+    if not (codec and ExportUtil and C_Traits and C_ClassTalents) then
+        return nil
+    end
+
+    local ok, specID, content = pcall(function()
+        local stream = ExportUtil.MakeImportDataStream(str)
+        local headerValid, serializationVersion, specID = codec:ReadLoadoutHeader(stream)
+        if not headerValid or serializationVersion ~= C_Traits.GetLoadoutSerializationVersion() then
+            return nil
+        end
+        local treeID
+        if specID == CurrentSpecID() then
+            treeID = ActiveTreeID(C_ClassTalents.GetActiveConfigID(), specID)
+        end
+        treeID = treeID or C_ClassTalents.GetTraitTreeForSpec(specID)
+        if not treeID then
+            return nil
+        end
+        return specID, codec:ReadLoadoutContent(stream, treeID)
+    end)
+    if not ok or type(content) ~= "table" then
+        return nil
+    end
+    return specID, content
+end
+
+local TALENT_NODE_FIELDS = {
+    "isNodeSelected", "isNodeGranted", "isPartiallyRanked", "partialRanksPurchased",
+    "isChoiceNode", "choiceNodeSelection",
+}
+
+-- Whether two loadout strings select the same talents. The same build can be
+-- written differently: a string saved before a talent tree hotfix, or made by
+-- a talent calculator site, carries another (or an empty) tree hash. So
+-- compare what they decode to, and fall back to the text when they don't.
+function MySlot:IsSameTalentString(a, b)
+    if a == b then
+        return true
+    end
+    if type(a) ~= "string" or type(b) ~= "string" or not self:IsTalentStringSupported() then
+        return false
+    end
+
+    local specA, nodesA = ReadTalentSelections(a)
+    local specB, nodesB = ReadTalentSelections(b)
+    if not (nodesA and nodesB) or specA ~= specB or #nodesA ~= #nodesB then
+        return false
+    end
+
+    for i, nodeA in ipairs(nodesA) do
+        local nodeB = nodesB[i]
+        for _, field in ipairs(TALENT_NODE_FIELDS) do
+            if nodeA[field] ~= nodeB[field] then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- In-flight apply: { specID, hasRanks, entries, importString, onDone,
--- configID?, opening? }
+-- configID? }
 local pendingTalentApply
 -- In-flight delete: { configIDs, index, current, deleted, failed, onDone }
 local pendingTalentDelete
@@ -705,50 +801,11 @@ local function StartTalentDelete(configIDs, onDone)
 end
 -- }}}
 
-local function ShowCreatedTalentLoadout(pending)
-    if pendingTalentApply ~= pending then
-        return
-    end
-
-    C_ClassTalents.UpdateLastSelectedSavedConfigID(pending.specID, pending.configID)
-
-    if PlayerSpellsUtil and PlayerSpellsUtil.OpenToClassTalentsTab then
-        PlayerSpellsUtil.OpenToClassTalentsTab()
-    elseif PlayerSpellsFrame and ShowUIPanel then
-        ShowUIPanel(PlayerSpellsFrame)
-    end
-
-    -- On show, the window only switches to the last selected loadout when it
-    -- has no valid selection yet. Otherwise select it here, the way picking it
-    -- from the loadout dropdown does: loaded without applying, so "Apply
-    -- Changes" commits it into the "Myslot" loadout and not the one that was
-    -- selected before.
-    local talentsFrame = PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
-    local loadSystem = talentsFrame and talentsFrame.LoadSystem
-    if loadSystem and talentsFrame.SetSelectedSavedConfigID
-        and loadSystem:GetSelectionID() ~= pending.configID then
-        local autoApply = false
-        talentsFrame:SetSelectedSavedConfigID(pending.configID, autoApply)
-    end
-
-    FinishTalentApply(true)
-end
-
+-- The loadout exists (and is populated): it is in the talent window's loadout
+-- list now, for the player to pick and apply.
 local function OnTalentLoadoutReady(pending)
-    if pending.opening then
-        return
-    end
-    pending.opening = true
-
-    -- The talent window starts listening for TRAIT_CONFIG_CREATED when it is
-    -- shown, and auto-applies every new loadout it hears of. Open it on the
-    -- next frame, once this event has been dispatched.
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0, function()
-            ShowCreatedTalentLoadout(pending)
-        end)
-    else
-        ShowCreatedTalentLoadout(pending)
+    if pendingTalentApply == pending then
+        FinishTalentApply(true)
     end
 end
 
@@ -824,10 +881,7 @@ local function DecodeTalentString(str)
     end
 
     local configID = C_ClassTalents.GetActiveConfigID()
-    -- The same tree the talent window (and so every exported string) hashes.
-    local configInfo = configID and C_Traits.GetConfigInfo(configID)
-    local treeID = configInfo and configInfo.treeIDs and configInfo.treeIDs[1]
-        or (configID and C_ClassTalents.GetTraitTreeForSpec(specID))
+    local treeID = ActiveTreeID(configID, specID)
     if not treeID then
         return nil, nil, LOADOUT_ERROR_IMPORT_FAILED, "invalid"
     end
@@ -905,10 +959,12 @@ local function ImportPendingTalentLoadout(pending)
         return
     end
 
-    -- While shown, the talent window auto-applies every new loadout itself;
-    -- close it so it doesn't, it is reopened once the loadout exists.
-    if PlayerSpellsFrame and PlayerSpellsFrame:IsShown() and HideUIPanel then
-        HideUIPanel(PlayerSpellsFrame)
+    -- While shown, the talent window loads and applies every new loadout it
+    -- hears of (before it is populated, as it didn't start the import), and
+    -- closing it from addon code would taint it, so the player closes it.
+    if IsTalentWindowShown() then
+        FinishTalentApply(false, L["Close the talent window first"])
+        return
     end
 
     local frame = GetTalentEventFrame()
@@ -932,11 +988,11 @@ local function ImportPendingTalentLoadout(pending)
 end
 
 -- Saves the talents of a loadout string (retail only) as the "Myslot" loadout,
--- replacing the previous one, and opens the talent window with it selected so
--- the player commits it with "Apply Changes". Returns true once started, with
--- onDone(ok, err) called when the window has been opened or it failed (which
--- may happen before this returns); returns false and a localized error
--- message when it cannot be started.
+-- replacing the previous one, for the player to pick in the talent window and
+-- commit with "Apply Changes". Returns true once started, with onDone(ok, err)
+-- called when the loadout is ready or it failed (which may happen before this
+-- returns); returns false and a localized error message when it cannot be
+-- started.
 function MySlot:ApplyTalentString(str, onDone)
     if not self:IsTalentStringSupported() or type(str) ~= "string" or str == "" then
         return false, LOADOUT_ERROR_BAD_STRING
@@ -948,6 +1004,10 @@ function MySlot:ApplyTalentString(str, onDone)
 
     if pendingTalentApply or pendingTalentDelete then
         return false, L["Talents are already being applied"]
+    end
+
+    if IsTalentWindowShown() then
+        return false, L["Close the talent window first"]
     end
 
     if C_ClassTalents and C_ClassTalents.CanEditTalents then
@@ -1116,6 +1176,13 @@ do
 end
 
 function MySlot:Export(opt)
+    -- Exporting picks up and puts back macro slots (GetSlotInfo), which is
+    -- protected while in combat.
+    if InCombatLockdown() then
+        self:Print(L["Export is not allowed when you are in combat"])
+        return nil
+    end
+
     -- ver nop nop nop crc32 crc32 crc32 crc32
 
     local msg = _MySlot.Charactor()
@@ -2106,6 +2173,21 @@ function MySlot:RestorePetActionBar(petslots)
 end
 
 function MySlot:RecoverData(msg, opt)
+    -- Placing actions from addon code while in combat gets the action buttons'
+    -- secure updates blocked (#157). An async import spans many frames, and
+    -- combat can only start between them: check on entry and after each yield.
+    local function StoppedByCombat()
+        if InCombatLockdown() then
+            MySlot:Print(L["Import stopped: you entered combat. Import again once out of combat."])
+            return true
+        end
+        return false
+    end
+
+    if StoppedByCombat() then
+        return
+    end
+
     -- {{{ Cache Spells
     --cache spells
     local spellOverride = CreateSpellOverrideMap()
@@ -2205,6 +2287,9 @@ function MySlot:RecoverData(msg, opt)
 
         macroProcessed = macroProcessed + 1
         MaybeYield(pct(macroProcessed))
+        if StoppedByCombat() then
+            return
+        end
     end
     -- }}} Macro
 
@@ -2345,6 +2430,9 @@ function MySlot:RecoverData(msg, opt)
         slotProcessed = slotProcessed + 1
         if slotProcessed % 12 == 0 then
             MaybeYield(pct(numMacro + slotProcessed))
+            if StoppedByCombat() then
+                return
+            end
         end
     end
 
@@ -2360,6 +2448,9 @@ function MySlot:RecoverData(msg, opt)
         clearProcessed = clearProcessed + 1
         if clearProcessed % 12 == 0 then
             MaybeYield(pct(numMacro + numSlot + clearProcessed))
+            if StoppedByCombat() then
+                return
+            end
         end
     end
 
@@ -2401,6 +2492,9 @@ function MySlot:RecoverData(msg, opt)
             bindProcessed = bindProcessed + 1
             if bindProcessed % 32 == 0 then
                 MaybeYield()
+                if StoppedByCombat() then
+                    return
+                end
             end
         end
         SaveBindings(GetCurrentBindingSet())
@@ -2454,6 +2548,12 @@ function MySlot:RecoverData(msg, opt)
 end
 
 function MySlot:Clear(what, opt)
+    -- Same as importing: these are protected while in combat.
+    if (what == "ACTION" or what == "MACRO" or what == "BINDING") and InCombatLockdown() then
+        self:Print(L["Clear is not allowed when you are in combat"])
+        return
+    end
+
     if what == "ACTION" then
         for i = 1, MYSLOT_MAX_ACTIONBAR do
             if opt[math.ceil(i / 12)] then
