@@ -1231,6 +1231,12 @@ function MySlot:Export(opt)
         -- trip the "script ran too long" watchdog. No-op outside a coroutine.
         if i % 12 == 0 then
             MaybeYield()
+            -- Combat can start during the yield; later macro slots would
+            -- reach the protected PickupAction/PlaceAction in GetActionInfo.
+            if InCombatLockdown() then
+                self:Print(L["Export is not allowed when you are in combat"])
+                return nil
+            end
         end
     end
 
@@ -2232,6 +2238,9 @@ function MySlot:RecoverData(msg, opt)
     -- slots each time, which on large payloads trips WoW's "script ran too long"
     -- watchdog and can leave duplicate macros behind.
     local localMacro = MySlot:BuildMacroIndex()
+    if StoppedByCombat() then
+        return
+    end
 
     for _, s in pairs(msg.slot or {}) do
         local slotId = s.id

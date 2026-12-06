@@ -261,6 +261,76 @@ T.describe("Action bars are left alone in combat (issue #157)", function()
         end)
     end)
 
+    T.it("stops an import that combat interrupts while indexing macros", function()
+        with_macro_api(function()
+            in_combat_safe(function()
+                local msg = export_bars({ "Alpha", "Zeta" })
+
+                -- The first yield is inside BuildMacroIndex, before any
+                -- macro is created or action placed.
+                _G.C_Timer = {
+                    After = function(_, cb)
+                        S.in_combat = true
+                        cb()
+                    end,
+                }
+
+                local done
+                MySlot:RunAsync(function()
+                    MySlot:RecoverData(msg, recover_opt())
+                end, nil, function(ok) done = ok end)
+
+                T.assert.equal(true, done)
+                T.assert.equal(nil, next(S.macros), "macro created in combat")
+                T.assert.equal(nil, next(S.action_bars), "action placed in combat")
+                T.assert.is_true(S.printed[#S.printed]:find("Import stopped", 1, true) ~= nil,
+                    S.printed[#S.printed])
+            end)
+        end)
+    end)
+
+    T.it("stops an export that combat interrupts between action bars", function()
+        with_macro_api(function()
+            in_combat_safe(function()
+                -- A macro with a subtype on bar 2 is read through the
+                -- protected PickupAction/PlaceAction.
+                S.macros[1] = { name = "Alpha", icon = "INV_MISC_QUESTIONMARK", body = "/say Alpha" }
+                S.action_bars[13] = { type = "macro", index = 1, subType = "spell" }
+
+                local pickup, place = _G.PickupAction, _G.PlaceAction
+                local protectedInCombat = 0
+                _G.PickupAction = function(...)
+                    if S.in_combat then protectedInCombat = protectedInCombat + 1 end
+                    return pickup(...)
+                end
+                _G.PlaceAction = function(...)
+                    if S.in_combat then protectedInCombat = protectedInCombat + 1 end
+                    return place(...)
+                end
+
+                -- Combat starts during the yield after bar 1.
+                _G.C_Timer = {
+                    After = function(_, cb)
+                        S.in_combat = true
+                        cb()
+                    end,
+                }
+
+                local done, result = nil, "unset"
+                MySlot:RunAsync(function()
+                    result = MySlot:Export(export_opt())
+                end, nil, function(ok) done = ok end)
+
+                T.assert.equal(true, done)
+                T.assert.equal(nil, result)
+                T.assert.equal(0, protectedInCombat, "protected action call in combat")
+                T.assert.equal("Alpha", macro_on_slot(13))
+                T.assert.is_true(S.printed[#S.printed]:find("Export is not allowed", 1, true) ~= nil,
+                    S.printed[#S.printed])
+            end)
+        end)
+    end)
+
     T.it("refuses to export or clear action bars in combat", function()
         with_macro_api(function()
             in_combat_safe(function()
