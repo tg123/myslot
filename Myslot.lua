@@ -678,9 +678,9 @@ end
 -- choice node picks an entry.
 local function IsSameTalentNode(a, b, maxRanksOf)
     if not a.isNodeSelected or not b.isNodeSelected then
-        return not a.isNodeSelected == not b.isNodeSelected
+        return (not a.isNodeSelected) == (not b.isNodeSelected)
     end
-    if not a.isNodeGranted ~= not b.isNodeGranted or not a.isChoiceNode ~= not b.isChoiceNode then
+    if (not a.isNodeGranted) ~= (not b.isNodeGranted) or (not a.isChoiceNode) ~= (not b.isChoiceNode) then
         return false
     end
     if a.isChoiceNode and a.choiceNodeSelection ~= b.choiceNodeSelection then
