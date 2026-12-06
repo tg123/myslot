@@ -207,6 +207,8 @@ local function install()
             return fake.treeHash
         end,
         GetConfigInfo = function(id) return fake.configs[id] end,
+        GetTreeNodes = function() return fake.treeNodes or {} end,
+        GetNodeInfo = function(_, nodeID) return { ID = nodeID, maxRanks = (fake.maxRanks or {})[nodeID] } end,
     }
     _G.ExportUtil = {
         MakeImportDataStream = function(s) return { s = s } end,
@@ -339,6 +341,30 @@ T.describe("Reading talents (issue #157)", function()
 
             -- Another choice picked.
             fake.contents.site[1].choiceNodeSelection = 1
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Fields Blizzard's import ignores: an unselected node's, and the
+            -- choice of a node that isn't a choice node.
+            fake.contents.site = copy(nodes)
+            fake.contents.site[2].isPartiallyRanked = true
+            fake.contents.site[2].partialRanksPurchased = 1
+            fake.contents.site[2].choiceNodeSelection = 3
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Fully ranked equals an explicit count of the node's max ranks.
+            fake.treeNodes = { 41, 42 }
+            fake.maxRanks = { [41] = 2 }
+            fake.contents.site = copy(nodes)
+            fake.contents.site[1].isPartiallyRanked = true
+            fake.contents.site[1].partialRanksPurchased = 2
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "site"))
+            T.assert.is_true(MySlot:IsSameTalentString("site", "mine"))
+
+            -- But not fewer ranks, nor any count when the max is unknown.
+            fake.contents.site[1].partialRanksPurchased = 1
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+            fake.contents.site[1].partialRanksPurchased = 2
+            fake.maxRanks = {}
             T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
 
             -- Another spec, even with the same selections.

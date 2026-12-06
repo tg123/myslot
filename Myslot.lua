@@ -616,38 +616,88 @@ function MySlot:GetActiveTalentString()
 end
 
 -- Decodes a loadout string into its spec and per-node selections, or nil.
+-- Also returns the tree it was read with and, for the current spec, the
+-- active config (to look up node info).
 local function ReadTalentSelections(str)
     local codec = GetTalentCodec()
     if not (codec and ExportUtil and C_Traits and C_ClassTalents) then
         return nil
     end
 
-    local ok, specID, content = pcall(function()
+    local ok, specID, content, treeID, configID = pcall(function()
         local stream = ExportUtil.MakeImportDataStream(str)
         local headerValid, serializationVersion, specID = codec:ReadLoadoutHeader(stream)
         if not headerValid or serializationVersion ~= C_Traits.GetLoadoutSerializationVersion() then
             return nil
         end
-        local treeID
+        local treeID, configID
         if specID == CurrentSpecID() then
-            treeID = ActiveTreeID(C_ClassTalents.GetActiveConfigID(), specID)
+            configID = C_ClassTalents.GetActiveConfigID()
+            treeID = ActiveTreeID(configID, specID)
         end
         treeID = treeID or C_ClassTalents.GetTraitTreeForSpec(specID)
         if not treeID then
             return nil
         end
-        return specID, codec:ReadLoadoutContent(stream, treeID)
+        return specID, codec:ReadLoadoutContent(stream, treeID), treeID, configID
     end)
     if not ok or type(content) ~= "table" then
         return nil
     end
-    return specID, content
+    return specID, content, treeID, configID
 end
 
-local TALENT_NODE_FIELDS = {
-    "isNodeSelected", "isNodeGranted", "isPartiallyRanked", "partialRanksPurchased",
-    "isChoiceNode", "choiceNodeSelection",
-}
+-- Max ranks of the index-th node of a tree, like ConvertToImportLoadoutEntryInfo
+-- looks them up. nil when unknown.
+local function TalentNodeMaxRanks(treeID, configID, index)
+    if not (configID and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo) then
+        return nil
+    end
+    local ok, maxRanks = pcall(function()
+        local nodeID = C_Traits.GetTreeNodes(treeID)[index]
+        local info = nodeID and C_Traits.GetNodeInfo(configID, nodeID)
+        return info and info.maxRanks
+    end)
+    if ok and type(maxRanks) == "number" and maxRanks > 0 then
+        return maxRanks
+    end
+    return nil
+end
+
+-- The ranks a decoded node buys: a fully ranked node is written without a
+-- count, so it only equals an explicit count when the node's max is known.
+local function TalentNodeRanks(node, maxRanks)
+    if node.isPartiallyRanked then
+        return node.partialRanksPurchased
+    end
+    return maxRanks or "max"
+end
+
+-- Whether two decoded nodes select the same, as Blizzard's import reads them:
+-- an unselected node selects nothing, a granted one buys no ranks, and only a
+-- choice node picks an entry.
+local function IsSameTalentNode(a, b, maxRanksOf)
+    if not a.isNodeSelected or not b.isNodeSelected then
+        return not a.isNodeSelected == not b.isNodeSelected
+    end
+    if not a.isNodeGranted ~= not b.isNodeGranted or not a.isChoiceNode ~= not b.isChoiceNode then
+        return false
+    end
+    if a.isChoiceNode and a.choiceNodeSelection ~= b.choiceNodeSelection then
+        return false
+    end
+    if a.isNodeGranted then
+        return true
+    end
+    if a.isPartiallyRanked and b.isPartiallyRanked then
+        return a.partialRanksPurchased == b.partialRanksPurchased
+    end
+    if not a.isPartiallyRanked and not b.isPartiallyRanked then
+        return true
+    end
+    local maxRanks = maxRanksOf()
+    return TalentNodeRanks(a, maxRanks) == TalentNodeRanks(b, maxRanks)
+end
 
 -- Whether two loadout strings select the same talents. The same build can be
 -- written differently: a string saved before a talent tree hotfix, or made by
@@ -661,18 +711,16 @@ function MySlot:IsSameTalentString(a, b)
         return false
     end
 
-    local specA, nodesA = ReadTalentSelections(a)
+    local specA, nodesA, treeID, configID = ReadTalentSelections(a)
     local specB, nodesB = ReadTalentSelections(b)
     if not (nodesA and nodesB) or specA ~= specB or #nodesA ~= #nodesB then
         return false
     end
 
     for i, nodeA in ipairs(nodesA) do
-        local nodeB = nodesB[i]
-        for _, field in ipairs(TALENT_NODE_FIELDS) do
-            if nodeA[field] ~= nodeB[field] then
-                return false
-            end
+        local maxRanksOf = function() return TalentNodeMaxRanks(treeID, configID, i) end
+        if not IsSameTalentNode(nodeA, nodesB[i], maxRanksOf) then
+            return false
         end
     end
     return true
