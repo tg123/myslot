@@ -1,10 +1,4 @@
-## Interface: 120105, 120100, 120007, 110207, 16001
-## Interface-Classic: 11509
-## Interface-BCC: 20506
-## Interface-Wrath: 30405
-## Interface-Titan: 38002
-## Interface-Cata: 40402
-## Interface-Mists: 50504
+## Interface: 120200, 120107, 16001, 50504, 40402, 38002, 30405, 20506, 11509
 ## X-Curse-Project-ID: 48863
 ## X-Wago-ID: BKpq0BGE
 ## Title: Myslot
