@@ -20,7 +20,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Gameplay/UI CVars** *(opt-in)* — transfer curated preferences such as auto-loot, casting, action-bar locking, cooldown text, nameplates, and status text
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
-- **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and load it into the talent window with one click
+- **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
 - **Cross‑class & cross‑account** — spells, items, mounts and pets you don't have are skipped with a clear message; unowned mounts can fall back to a random mount
 - **Saved profiles** — keep up to 100 exports in game, sort by name / date / class and filter to your class
 - **Automatic backup** — your current setup is saved before every import, so you can always roll back
@@ -59,11 +59,19 @@ Myslot doesn't import talents with the rest of a profile, but helps you switch t
 - The profile's talent loadout string is shown in the **Talents** box under the text box —
   click it to select the string and copy it with Ctrl+C, e.g. for the talent window's **Import**.
 - When the profile's talents differ from yours, click **Apply talents**: they are saved as the talent loadout
-  `Myslot` (replacing the previous one) and the talent window opens with it selected.
-  Review it there and click **Apply Changes** to switch to it.
+  `Myslot` (replacing the previous one). Then open the talent window, pick `Myslot` in the loadout list
+  and click **Apply Changes** to switch to it. Close the talent window before clicking **Apply talents**.
+- Talents are compared by what they select, so a string of the same build made elsewhere
+  (e.g. a talent calculator site) still shows **Talents match**.
 - A profile saved before a talent tree change (a patch or hotfix) shows **Talents out of date**;
   it can still be loaded, but check it carefully since talents may have moved.
 - The profile must be for your current specialization, and talents can't be changed in combat.
+
+Myslot never opens or drives the talent window itself: Blizzard's UI treats anything an addon makes it
+do as untrusted, which later breaks the action bars in combat.
+
+Import, export and clearing action bars, macros or key bindings are also refused in combat,
+and an import stops if you enter combat while it is running.
 
 Talent loadout strings only exist since Dragonflight, so none of this is shown on Classic versions.
 

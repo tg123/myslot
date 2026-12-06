@@ -81,33 +81,6 @@ T.describe("Talent string (issue #129)", function()
 
         _G.WowStub.interface_version = saved
     end)
-
-    T.it("reads back the talent string it exported", function()
-        if Host.in_wow then T.skip("CI-only (stub-backed)") end
-        Host.reset()
-
-        local talentsFrame = {
-            GetConfigID = function() return 1 end,
-            UpdateTreeInfo = function() end,
-            GetLoadoutExportString = function() return RETAIL_TALENT end,
-        }
-        _G.PlayerSpellsFrame_LoadUI = function() end
-        _G.PlayerSpellsFrame = { TalentsFrame = talentsFrame }
-
-        T.assert.equal(RETAIL_TALENT, MySlot:GetTalentString())
-
-        local text = MySlot:Export({
-            ignoreActionBars = {},
-            ignoreMacros = {},
-            ignoreBinding = false,
-            ignorePetActionBar = true,
-        })
-        T.assert.equal(RETAIL_TALENT, MySlot:ParseTalentString(text))
-
-        _G.PlayerSpellsFrame_LoadUI = nil
-        _G.PlayerSpellsFrame = nil
-        T.assert.equal(nil, MySlot:GetTalentString())
-    end)
 end)
 
 -- {{{ Apply talents
@@ -145,6 +118,10 @@ local function install()
         -- The class's specs; the player is in the first.
         specs = { 102, 103 },
         header = { ok = true, version = 2, spec = 102, hash = zeroHash },
+        -- Per string overrides of header and decoded node selections.
+        headers = {},
+        contents = {},
+        exportString = RETAIL_TALENT,
         treeHash = zeroHash,
         -- 11 is the loadout a previous apply left behind.
         configs = { [11] = { name = "Myslot" }, [12] = { name = "Raid" } },
@@ -156,9 +133,10 @@ local function install()
         importOk = true,
         deleted = {},
         loads = {},
-        hidden = {},
-        -- The talent window: its loadout dropdown has "Raid" selected.
-        window = { shown = false, opened = 0, selection = 12, selections = {} },
+        -- The talent window. Myslot may only ask whether it is shown: whatever
+        -- else addon code makes it do runs tainted (#157).
+        windowShown = false,
+        touched = {},
     }
 
     local saved = {}
@@ -168,32 +146,24 @@ local function install()
     for name, text in pairs(LOADOUT_ERRORS) do _G[name] = text end
     Enum.TraitConfigType = { Invalid = 0, Combat = 1, Profession = 2, Generic = 3 }
 
+    local function touch(what)
+        return function() fake.touched[#fake.touched + 1] = what end
+    end
+
     -- No timers unless a test adds them: the timeout would fire right away.
     _G.C_Timer = nil
     _G.PlayerSpellsFrame_LoadUI = nil
-    _G.ShowUIPanel = nil
-    _G.HideUIPanel = function(frame)
-        fake.hidden[#fake.hidden + 1] = frame
-        fake.window.shown = false
-    end
+    _G.ShowUIPanel = touch("ShowUIPanel")
+    _G.HideUIPanel = touch("HideUIPanel")
     _G.PlayerSpellsFrame = {
-        IsShown = function() return fake.window.shown end,
-        TalentsFrame = {
-            LoadSystem = {
-                GetSelectionID = function() return fake.window.selection end,
-            },
-            SetSelectedSavedConfigID = function(_, configID, autoApply)
-                fake.window.selection = configID
-                table.insert(fake.window.selections, { id = configID, autoApply = autoApply })
-            end,
-        },
+        IsShown = function() return fake.windowShown end,
+        TalentsFrame = setmetatable({}, {
+            __index = function(_, key) return touch("TalentsFrame." .. key) end,
+        }),
     }
-    _G.PlayerSpellsUtil = {
-        OpenToClassTalentsTab = function()
-            fake.window.opened = fake.window.opened + 1
-            fake.window.shown = true
-        end,
-    }
+    _G.PlayerSpellsUtil = setmetatable({}, {
+        __index = function(_, key) return touch("PlayerSpellsUtil." .. key) end,
+    })
 
     _G.GetSpecialization = function() return 1 end
     _G.GetNumSpecializations = function() return #fake.specs end
@@ -237,12 +207,25 @@ local function install()
             return fake.treeHash
         end,
         GetConfigInfo = function(id) return fake.configs[id] end,
+        GetTreeNodes = function() return fake.treeNodes or {} end,
+        GetNodeInfo = function(_, nodeID) return { ID = nodeID, maxRanks = (fake.maxRanks or {})[nodeID] } end,
     }
-    _G.ExportUtil = { MakeImportDataStream = function(s) return { s = s } end }
+    _G.ExportUtil = {
+        MakeImportDataStream = function(s) return { s = s } end,
+        MakeExportDataStream = function()
+            return { GetExportString = function() return fake.exportString end }
+        end,
+    }
     _G.ClassTalentImportExportMixin = {
-        ReadLoadoutHeader = function()
-            local h = fake.header
+        ReadLoadoutHeader = function(_, stream)
+            local h = fake.headers[stream.s] or fake.header
             return h.ok, h.version, h.spec, h.hash
+        end,
+        WriteLoadoutHeader = function(_, _, version, specID, treeHash)
+            fake.writtenHeader = { version = version, spec = specID, hash = treeHash }
+        end,
+        WriteLoadoutContent = function(_, _, configID, treeID)
+            fake.writtenContent = { configID = configID, treeID = treeID }
         end,
         IsHashEmpty = function(_, hash)
             for _, v in ipairs(hash) do
@@ -256,9 +239,9 @@ local function install()
             end
             return true
         end,
-        ReadLoadoutContent = function()
+        ReadLoadoutContent = function(_, stream)
             if fake.readError then error(fake.readError) end
-            return {}
+            return fake.contents[stream.s] or {}
         end,
         ConvertToImportLoadoutEntryInfo = function() return fake.entries end,
     }
@@ -298,9 +281,108 @@ local function start(onDone)
     return MySlot:ApplyTalentString(RETAIL_TALENT, onDone)
 end
 
+T.describe("Reading talents (issue #157)", function()
+
+    T.it("exports the active talents without touching the talent window", function()
+        with_fakes(function()
+            _G.PlayerSpellsFrame_LoadUI = function() end
+            fake.configs[fake.active] = { name = "Default", treeIDs = { 800 } }
+
+            T.assert.equal(RETAIL_TALENT, MySlot:GetTalentString())
+            T.assert.same({ configID = 5, treeID = 800 }, fake.writtenContent)
+            T.assert.equal(102, fake.writtenHeader.spec)
+            T.assert.equal(2, fake.writtenHeader.version)
+            T.assert.same({}, fake.touched)
+
+            -- No talents yet.
+            fake.active = nil
+            T.assert.equal(nil, MySlot:GetTalentString())
+        end)
+    end)
+
+    T.it("puts the talents in the export header", function()
+        with_fakes(function()
+            _G.PlayerSpellsFrame_LoadUI = function() end
+            local text = MySlot:Export({
+                ignoreActionBars = {},
+                ignoreMacros = {},
+                ignoreBinding = false,
+                ignorePetActionBar = true,
+            })
+            T.assert.equal(RETAIL_TALENT, MySlot:ParseTalentString(text))
+        end)
+    end)
+
+    T.it("matches strings of the same build despite another tree hash", function()
+        with_fakes(function()
+            local changed = {}
+            for i = 1, 16 do changed[i] = i end
+            local nodes = {
+                { isNodeSelected = true, isNodeGranted = false, isPartiallyRanked = false,
+                  partialRanksPurchased = 0, isChoiceNode = true, choiceNodeSelection = 2 },
+                { isNodeSelected = false, isNodeGranted = false, isPartiallyRanked = false,
+                  partialRanksPurchased = 0, isChoiceNode = false, choiceNodeSelection = 1 },
+            }
+            local function copy(t)
+                local c = {}
+                for i, n in ipairs(t) do
+                    c[i] = {}
+                    for k, v in pairs(n) do c[i][k] = v end
+                end
+                return c
+            end
+
+            fake.headers.mine = { ok = true, version = 2, spec = 102, hash = fake.treeHash }
+            fake.headers.site = { ok = true, version = 2, spec = 102, hash = changed }
+            fake.contents.mine = copy(nodes)
+            fake.contents.site = copy(nodes)
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "site"))
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "mine"))
+
+            -- Another choice picked.
+            fake.contents.site[1].choiceNodeSelection = 1
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Fields Blizzard's import ignores: an unselected node's, and the
+            -- choice of a node that isn't a choice node.
+            fake.contents.site = copy(nodes)
+            fake.contents.site[2].isPartiallyRanked = true
+            fake.contents.site[2].partialRanksPurchased = 1
+            fake.contents.site[2].choiceNodeSelection = 3
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Fully ranked equals an explicit count of the node's max ranks.
+            fake.treeNodes = { 41, 42 }
+            fake.maxRanks = { [41] = 2 }
+            fake.contents.site = copy(nodes)
+            fake.contents.site[1].isPartiallyRanked = true
+            fake.contents.site[1].partialRanksPurchased = 2
+            T.assert.is_true(MySlot:IsSameTalentString("mine", "site"))
+            T.assert.is_true(MySlot:IsSameTalentString("site", "mine"))
+
+            -- But not fewer ranks, nor any count when the max is unknown.
+            fake.contents.site[1].partialRanksPurchased = 1
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+            fake.contents.site[1].partialRanksPurchased = 2
+            fake.maxRanks = {}
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Another spec, even with the same selections.
+            fake.contents.site = copy(nodes)
+            fake.headers.site.spec = 103
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+
+            -- Undecodable strings only match by text.
+            fake.headers.site = { ok = false, version = 0, spec = 0, hash = changed }
+            T.assert.is_false(MySlot:IsSameTalentString("mine", "site"))
+            T.assert.is_false(MySlot:IsSameTalentString("mine", nil))
+        end)
+    end)
+end)
+
 T.describe("Apply talents (issue #129)", function()
 
-    T.it("replaces the Myslot loadout and opens it in the talent window, unapplied", function()
+    T.it("replaces the Myslot loadout without touching the talent window", function()
         with_fakes(function()
             local done
             T.assert.equal(true, (start(function(ok, err) done = { ok = ok, err = err } end)))
@@ -315,41 +397,25 @@ T.describe("Apply talents (issue #129)", function()
             T.assert.same(fake.entries, fake.imported.entries)
             T.assert.equal(true, eventFrame.events.TRAIT_CONFIG_CREATED)
 
-            -- Someone else's new loadout is not ours to open.
+            -- Someone else's new loadout is not ours.
             fire("TRAIT_CONFIG_CREATED", { ID = 30, name = "Raid", type = Enum.TraitConfigType.Combat })
-            T.assert.equal(0, fake.window.opened)
+            T.assert.equal(nil, done)
 
             fire("TRAIT_CONFIG_CREATED", { ID = 21, name = "Myslot", type = Enum.TraitConfigType.Combat })
-            T.assert.same({ 102, 21 }, fake.lastSelected)
-            T.assert.equal(1, fake.window.opened)
-
-            -- "Raid" was selected, so "Myslot" is selected in its place, the way
-            -- the dropdown does it; nothing is committed, that's the player's
-            -- "Apply Changes" click.
-            T.assert.same({ { id = 21, autoApply = false } }, fake.window.selections)
-            T.assert.same({}, fake.loads)
-
             T.assert.same({ ok = true }, done)
             T.assert.equal(nil, eventFrame.events.TRAIT_CONFIG_CREATED, "events released")
+
+            -- Picking and applying it is left to the player in the talent
+            -- window (#157): selecting it from here makes Blizzard's own
+            -- selection handling skip loading it, and "Apply Changes" then
+            -- saves the old talents into it.
+            T.assert.equal(nil, fake.lastSelected)
+            T.assert.same({}, fake.loads)
+            T.assert.same({}, fake.touched)
         end)
     end)
 
-    T.it("leaves the selection to the talent window when it already picked the loadout", function()
-        with_fakes(function()
-            -- Blizzard's OnShow selects the last selected loadout when nothing
-            -- valid is selected yet.
-            _G.PlayerSpellsUtil.OpenToClassTalentsTab = function()
-                fake.window.opened = fake.window.opened + 1
-                fake.window.selection = fake.lastSelected[2]
-            end
-            start()
-            fire("TRAIT_CONFIG_CREATED", { ID = 21, name = "Myslot", type = Enum.TraitConfigType.Combat })
-            T.assert.equal(1, fake.window.opened)
-            T.assert.same({}, fake.window.selections)
-        end)
-    end)
-
-    T.it("waits until a new loadout is populated before opening it", function()
+    T.it("waits until a new loadout is populated", function()
         with_fakes(function()
             fake.populated = false
             local done
@@ -357,19 +423,14 @@ T.describe("Apply talents (issue #129)", function()
 
             fire("TRAIT_CONFIG_CREATED", { ID = 21, name = "Myslot", type = Enum.TraitConfigType.Combat })
             fire("TRAIT_CONFIG_UPDATED", 99)
-            T.assert.equal(0, fake.window.opened)
+            T.assert.equal(nil, done)
 
             fire("TRAIT_CONFIG_UPDATED", 21)
-            T.assert.equal(1, fake.window.opened)
             T.assert.equal(true, done)
-
-            -- A later update of the same loadout doesn't reopen anything.
-            fire("TRAIT_CONFIG_UPDATED", 21)
-            T.assert.equal(1, fake.window.opened)
         end)
     end)
 
-    T.it("opens the talent window on the next frame and times out without a loadout", function()
+    T.it("waits for the old loadout to go and times out without a loadout", function()
         with_fakes(function()
             local timers = {}
             _G.C_Timer = { After = function(delay, fn) timers[delay] = fn end }
@@ -384,12 +445,6 @@ T.describe("Apply talents (issue #129)", function()
             T.assert.not_nil(fake.imported)
 
             fire("TRAIT_CONFIG_CREATED", { ID = 21, name = "Myslot", type = Enum.TraitConfigType.Combat })
-            -- Not while TRAIT_CONFIG_CREATED is still being dispatched: the
-            -- window would hear it too and auto-apply the loadout.
-            T.assert.equal(0, fake.window.opened)
-
-            timers[0]()
-            T.assert.equal(1, fake.window.opened)
             T.assert.same({ ok = true }, done)
 
             -- The timeout of a finished apply is a no-op.
@@ -401,17 +456,25 @@ T.describe("Apply talents (issue #129)", function()
             start(function(ok, err) done = { ok = ok, err = err } end)
             timers[30]()
             T.assert.same({ ok = false, err = "Timed out applying talents" }, done)
-            T.assert.equal(1, fake.window.opened)
         end)
     end)
 
-    T.it("closes an open talent window first so it doesn't apply the loadout itself", function()
+    T.it("refuses while the talent window is open, which would apply the loadout itself", function()
         with_fakes(function()
-            fake.window.shown = true
-            start()
-            T.assert.same({ _G.PlayerSpellsFrame }, fake.hidden)
-            fire("TRAIT_CONFIG_CREATED", { ID = 21, name = "Myslot", type = Enum.TraitConfigType.Combat })
-            T.assert.equal(1, fake.window.opened)
+            fake.windowShown = true
+            T.assert.same({ false, "Close the talent window first" }, { start() })
+            T.assert.same({}, fake.deleted)
+
+            -- Or opened while the old loadout was being deleted.
+            _G.C_Timer = { After = function() end }
+            fake.windowShown = false
+            local done
+            start(function(ok, err) done = { ok = ok, err = err } end)
+            fake.windowShown = true
+            fire("TRAIT_CONFIG_DELETED", 11)
+            T.assert.same({ ok = false, err = "Close the talent window first" }, done)
+            T.assert.equal(nil, fake.imported)
+            T.assert.same({}, fake.touched)
         end)
     end)
 
