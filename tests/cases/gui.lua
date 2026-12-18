@@ -22,7 +22,7 @@ end
 
 T.describe("GUI", function()
     T.it("seeds the CLEAR before Import menu from saved defaults", ci(function(ui)
-        ui.MyslotSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
+        ui.MyslotAccountSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
         ui.addon:ApplyIgnoreDefaults("clear")
         ui.importArrow.scripts.OnClick(ui.importArrow)
         T.assert.is_true(clearItem(ui, CLEAR_TITLE, _G.MACRO or "MACRO").checked())
@@ -35,7 +35,7 @@ T.describe("GUI", function()
         T.assert.not_nil(ui.menu:Find(title))
         ui.addon:ShowIgnoreDefaultsMenu("export")
         T.assert.equal(nil, ui.menu:Find(title))
-        ui.MyslotSettings.allowclearonimport = false
+        ui.MyslotAccountSettings.allowclearonimport = false
         ui.addon:ShowIgnoreDefaultsMenu("import")
         T.assert.equal(nil, ui.menu:Find(title))
     end))
@@ -47,15 +47,15 @@ T.describe("GUI", function()
         ui.addon.Export = function() return "backup" end
         ui.addon.Clear = function(_, what) cleared[#cleared + 1] = what end
         ui.addon.RecoverData = function() end
-        ui.MyslotSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
+        ui.MyslotAccountSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
         ui.addon:ApplyIgnoreDefaults("clear")
 
-        ui.MyslotSettings.allowclearonimport = false
+        ui.MyslotAccountSettings.allowclearonimport = false
         ui.importButton.scripts.OnClick()
         ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
         T.assert.equal(0, #cleared)
 
-        ui.MyslotSettings.allowclearonimport = true
+        ui.MyslotAccountSettings.allowclearonimport = true
         ui.importButton.scripts.OnClick()
         ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
         T.assert.is_true(#cleared > 0)
@@ -68,7 +68,7 @@ T.describe("GUI", function()
         ui.addon.Export = function(_, opt) exported = opt; return "backup" end
         ui.addon.Clear = function() end
         ui.addon.RecoverData = function(_, _, opt) recovered = opt end
-        ui.MyslotSettings.defaultIgnore = {
+        ui.MyslotAccountSettings.defaultIgnore = {
             import = { ignoreMacros = { ACCOUNT = true } },
             clear = { ignoreMacros = { ACCOUNT = true } },
         }
@@ -87,7 +87,7 @@ T.describe("GUI", function()
         ui.addon.Export = function(_, opt) exported = opt; return "backup" end
         ui.addon.Clear = function() end
         ui.addon.RecoverData = function(_, _, opt) recovered = opt end
-        ui.MyslotSettings.defaultIgnore = {
+        ui.MyslotAccountSettings.defaultIgnore = {
             import = { ignoreMacros = { ACCOUNT = true, CHARACTOR = true } },
             clear = { ignoreClickBindings = true },
         }
@@ -104,7 +104,7 @@ T.describe("GUI", function()
     T.it("keeps one-off CLEAR selections when an unrelated CLEAR default changes", ci(function(ui)
         local macro = _G.MACRO or "MACRO"
         local account = _G.GENERAL_MACROS or "GENERAL_MACROS"
-        ui.MyslotSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
+        ui.MyslotAccountSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
         ui.addon:ApplyIgnoreDefaults("clear")
         ui.importArrow.scripts.OnClick(ui.importArrow)
         clearItem(ui, CLEAR_TITLE, macro):Find(account):Click()
@@ -114,6 +114,49 @@ T.describe("GUI", function()
         ui.importArrow.scripts.OnClick(ui.importArrow)
         T.assert.is_false(clearItem(ui, CLEAR_TITLE, macro):Find(account).checked())
         T.assert.is_true(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Binding"]):Find(MySlot.L["Keyboard"]).checked())
+    end))
+
+    T.it("switches the dropdowns between account-wide and character defaults", ci(function(ui)
+        local macro = _G.MACRO or "MACRO"
+        local account = _G.GENERAL_MACROS or "GENERAL_MACROS"
+        ui.MyslotAccountSettings.defaultIgnore = { import = { ignoreMacros = { ACCOUNT = true } } }
+        ui.MyslotSettings.defaultIgnore = { import = { ignoreMacros = { CHARACTOR = true } } }
+        ui.MyslotSettings.characterDefaults = false
+        ui.addon:ApplyIgnoreDefaults("import")
+        T.assert.is_true(ui.addon:IsClearOnImportAllowed())
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        T.assert.is_true(ui.menu:Find(macro):Find(account).checked())
+
+        ui.addon:SetCharacterDefaults(true)
+        T.assert.is_false(ui.addon:IsClearOnImportAllowed())
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        T.assert.is_false(ui.menu:Find(macro):Find(account).checked())
+        T.assert.equal(nil, clearItem(ui, CLEAR_TITLE, macro))
+
+        ui.addon:SetClearOnImportAllowed(true)
+        T.assert.is_true(ui.MyslotSettings.allowclearonimport)
+        ui.addon:SetCharacterDefaults(false)
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        T.assert.is_true(ui.menu:Find(macro):Find(account).checked())
+    end))
+
+    T.it("seeds account defaults from the first character and keeps differing ones per character", ci(function(ui)
+        ui.MyslotAccountSettings = nil
+        ui.MyslotSettings = { defaultIgnore = { export = { ignoreCVars = false } }, allowclearonimport = true }
+        T.assert.is_false(ui.addon:IsCharacterDefaults())
+        T.assert.is_false(ui.MyslotAccountSettings.defaultIgnore.export.ignoreCVars)
+        T.assert.is_true(ui.MyslotAccountSettings.allowclearonimport)
+
+        local other = MySlot.guiHarness(MySlot)
+        other.MyslotAccountSettings = ui.MyslotAccountSettings
+        other.MyslotSettings = { allowclearonimport = false }
+        T.assert.is_true(other.addon:IsCharacterDefaults())
+
+        local fresh = MySlot.guiHarness(MySlot)
+        fresh.MyslotAccountSettings = ui.MyslotAccountSettings
+        fresh.MyslotSettings = {}
+        T.assert.is_false(fresh.addon:IsCharacterDefaults())
+        T.assert.is_true(fresh.addon:IsClearOnImportAllowed())
     end))
 
     T.it("offers the Cooldown Manager CLEAR entry once it becomes supported", function()

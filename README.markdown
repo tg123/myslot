@@ -26,7 +26,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Automatic backup** — your current setup is saved before every import, so you can always roll back
 - **Share profiles via clickable chat links** — link a saved profile in guild, party, raid or whisper chat; other Myslot users click it to get a copy
 - **Choose what to import or clear** — pick exactly which bars, macros and bindings to apply; key bindings can be limited to keyboard or gamepad keys
-- **Default ignore options** — set what is ignored by default during import and export in the Myslot options panel
+- **Default ignore options** — set what is ignored by default during import and export in the Myslot options panel; shared by all your characters, or per character with **Character-specific defaults**
 - **Fast & safe** — asynchronous import with a progress bar, blocked during combat, CRC‑checked text
 - **Minimap button** and `/myslot` slash command
 

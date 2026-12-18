@@ -18,6 +18,7 @@ Settings.RegisterAddOnCategory(category)
 -- tainted and would taint the cursor. Setting them is allowed out of combat.
 local navColumn = {} -- left column, top to bottom
 local navExport, navImport -- Import sits right of Export
+local navScope -- "Character-specific defaults", above Import
 local navOpen -- "Open Myslot", hidden in Myslot's own options window
 local win -- Myslot's own options window, below
 
@@ -47,8 +48,15 @@ local function LinkGamepadNavigation()
     if navImport then
         for i, frame in ipairs(column) do
             if frame == navExport then
+                local above = column[i - 1]
                 SmartNavigation_ClearJumpNavigationOverridesInDirection(navImport, up)
-                SmartNavigation_AddJumpNavigationOverride(navImport, up, column[i - 1])
+                if navScope then
+                    SmartNavigation_ClearJumpNavigationOverridesInDirection(navScope, up)
+                    SmartNavigation_AddJumpNavigationOverride(navScope, up, above)
+                    SmartNavigation_AddBidirectionalJumpNavigationOverride(navScope, down, navImport)
+                else
+                    SmartNavigation_AddJumpNavigationOverride(navImport, up, above)
+                end
                 SmartNavigation_AddJumpNavigationOverride(navImport, down, column[i + 1])
             end
         end
@@ -225,6 +233,27 @@ RegEvent("ADDON_LOADED", function()
         t:SetPoint("TOPLEFT", f, 15, -145)
     end
 
+    -- Defaults are account-wide unless this character keeps its own. Created
+    -- before the Allow CLEAR checkbox below, which follows the same scope.
+    local allowClearCheck
+    do
+        local b = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+        b:SetSize(24, 24)
+        b:SetPoint("TOPLEFT", f, 175, -139)
+
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        b.text:SetPoint("LEFT", b, "RIGHT", 0, 1)
+        b.text:SetText(L["Character-specific defaults"])
+        b:SetChecked(MySlot:IsCharacterDefaults())
+        b:SetScript("OnClick", function()
+            MySlot:SetCharacterDefaults(b:GetChecked())
+            if allowClearCheck then
+                allowClearCheck:SetChecked(MySlot:IsClearOnImportAllowed())
+            end
+        end)
+        navScope = b
+    end
+
     -- Mirrors the main window: Export on the left, Import on the right.
     local function AddIgnoreDefaultsButton(kind, text, x)
         local b = CreateFrame("Button", nil, f, "GameMenuButtonTemplate")
@@ -298,10 +327,11 @@ RegEvent("ADDON_LOADED", function()
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         b.text:SetPoint("LEFT", b, "RIGHT", 0, 1)
         b.text:SetText(L["Allow"] .. " " .. "|cffff0000" .. L["CLEAR"] .. "|r" .. " " .. L[" before Import"])
-        b:SetChecked(MyslotSettings.allowclearonimport)
+        b:SetChecked(MySlot:IsClearOnImportAllowed())
         b:SetScript("OnClick", function()
-            MyslotSettings.allowclearonimport = b:GetChecked()
+            MySlot:SetClearOnImportAllowed(b:GetChecked())
         end)
+        allowClearCheck = b
         table.insert(navColumn, b)
     end
 end)
