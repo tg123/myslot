@@ -1399,17 +1399,36 @@ local function DeepCopy(v)
     return t
 end
 
-local function DeepEqual(a, b)
+-- Compares two values, counting an unset value as false.
+local function LooseEqual(a, b)
     if type(a) ~= "table" or type(b) ~= "table" then
-        return a == b
+        return (a or false) == (b or false)
     end
     for k, v in pairs(a) do
-        if not DeepEqual(v, b[k]) then
+        if not LooseEqual(v, b[k]) then
             return false
         end
     end
-    for k in pairs(b) do
-        if a[k] == nil then
+    for k, v in pairs(b) do
+        if a[k] == nil and not LooseEqual(nil, v) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Compares the effective defaults, so a missing or empty kind matches one that
+-- the defaults menu has filled with the built-in values. Never mutates its inputs.
+local function DefaultIgnoreEqual(a, b)
+    a, b = a or {}, b or {}
+    local kinds = { import = true, export = true, clear = true }
+    for k in pairs(a) do kinds[k] = true end
+    for k in pairs(b) do kinds[k] = true end
+    for kind in pairs(kinds) do
+        local x, y = DeepCopy(a[kind] or {}), DeepCopy(b[kind] or {})
+        CreateSettingMenu(x)
+        CreateSettingMenu(y)
+        if not LooseEqual(x, y) then
             return false
         end
     end
@@ -1441,7 +1460,7 @@ local function InitDefaultSettings()
     if char.characterDefaults == nil then
         local account = MyslotAccountSettings
         char.characterDefaults = configured and not (
-            DeepEqual(char.defaultIgnore, account.defaultIgnore)
+            DefaultIgnoreEqual(char.defaultIgnore, account.defaultIgnore)
             and (char.allowclearonimport and true or false) == (account.allowclearonimport and true or false)
         )
     end

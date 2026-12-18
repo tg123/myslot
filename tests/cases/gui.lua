@@ -159,6 +159,22 @@ T.describe("GUI", function()
         T.assert.is_true(fresh.addon:IsClearOnImportAllowed())
     end))
 
+    T.it("keeps legacy defaults account-wide after the account menu fills in built-in values", ci(function(ui)
+        ui.MyslotAccountSettings = nil
+        ui.MyslotSettings = { defaultIgnore = {}, allowclearonimport = true }
+        T.assert.is_false(ui.addon:IsCharacterDefaults())
+        ui.addon:ShowIgnoreDefaultsMenu("import")
+        ui.addon:ShowIgnoreDefaultsMenu("export")
+        T.assert.is_false(ui.MyslotAccountSettings.defaultIgnore.import.ignoreActionBars[1])
+
+        local legacy = { import = {}, export = {}, clear = {} }
+        local other = MySlot.guiHarness(MySlot)
+        other.MyslotAccountSettings = ui.MyslotAccountSettings
+        other.MyslotSettings = { defaultIgnore = legacy, allowclearonimport = true }
+        T.assert.is_false(other.addon:IsCharacterDefaults())
+        T.assert.equal(nil, next(legacy.import))
+    end))
+
     T.it("offers the Cooldown Manager CLEAR entry once it becomes supported", function()
         if Host.in_wow then T.skip("CI-only (stub-backed)") end
         Host.reset()
