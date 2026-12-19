@@ -1236,7 +1236,9 @@ function MySlot:Export(opt)
     local msg = _MySlot.Charactor()
 
     msg.ver = MYSLOT_VER
-    msg.name = UnitName("player")
+    if not opt.ignorePlayerName then
+        msg.name = UnitName("player")
+    end
 
     msg.macro = {}
 
@@ -1349,7 +1351,7 @@ function MySlot:Export(opt)
     -- }}}
 
     -- {{{ OUTPUT
-    local talent = MySlot:GetTalentString()
+    local talent = not opt.ignoreTalent and MySlot:GetTalentString()
 
     local s = ""
     s = "# --------------------" .. MYSLOT_LINE_SEP .. s
@@ -1359,15 +1361,20 @@ function MySlot:Export(opt)
     if talent then
         s = "# " .. TALENTS .. ": " .. talent .. MYSLOT_LINE_SEP .. s
     end
-    if GetSpecialization then
-        s = "# " ..
-        SPECIALIZATION ..
-        ": " ..
-        (GetSpecialization() and select(2, GetSpecializationInfo(GetSpecialization())) or NONE_CAPS) ..
-        MYSLOT_LINE_SEP .. s
+    -- The specialization gives the class away, so it goes with it.
+    if not opt.ignoreClass then
+        if GetSpecialization then
+            s = "# " ..
+            SPECIALIZATION ..
+            ": " ..
+            (GetSpecialization() and select(2, GetSpecializationInfo(GetSpecialization())) or NONE_CAPS) ..
+            MYSLOT_LINE_SEP .. s
+        end
+        s = "# " .. CLASS .. ": " .. UnitClass("player") .. MYSLOT_LINE_SEP .. s
     end
-    s = "# " .. CLASS .. ": " .. UnitClass("player") .. MYSLOT_LINE_SEP .. s
-    s = "# " .. PLAYER .. ": " .. UnitName("player") .. MYSLOT_LINE_SEP .. s
+    if not opt.ignorePlayerName then
+        s = "# " .. PLAYER .. ": " .. UnitName("player") .. MYSLOT_LINE_SEP .. s
+    end
     s = "# " .. L["Time"] .. ": " .. date() .. MYSLOT_LINE_SEP .. s
 
     if GetAddOnMetadata then

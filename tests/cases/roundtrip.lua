@@ -47,6 +47,30 @@ T.describe("Export/Import round-trip", function()
         end
     end)
 
+    T.it("can leave the player name, class and talents out of the export", function()
+        local opt = full_opt()
+        opt.ignorePlayerName = true
+        opt.ignoreClass = true
+        opt.ignoreTalent = true
+        local talentCalls = 0
+        local orig = MySlot.GetTalentString
+        MySlot.GetTalentString = function() talentCalls = talentCalls + 1 return "x" end
+        local text = MySlot:Export(opt)
+        MySlot.GetTalentString = orig
+
+        T.assert.not_nil(text)
+        T.assert.equal(0, talentCalls)
+        for _, label in ipairs({ PLAYER, CLASS, SPECIALIZATION, TALENTS }) do
+            if label then
+                T.assert.equal(nil, text:find("# " .. label .. ":", 1, true), label)
+            end
+        end
+
+        local msg = MySlot:Import(text, { force = true })
+        T.assert.not_nil(msg)
+        T.assert.equal(nil, msg.name)
+    end)
+
     T.it("Export output, re-exported, parses to identical structure", function()
         local snap
         if Host.in_wow then
