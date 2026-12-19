@@ -1057,7 +1057,7 @@ local function CreateExportInfoMenu(opt, onChanged)
     end
 
     return {
-        entry(PLAYER, "ignorePlayerName"),
+        entry(L["Player Name"], "ignorePlayerName"),
         entry(CLASS, "ignoreClass"),
         entry(TALENTS, "ignoreTalent"),
     }
