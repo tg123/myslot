@@ -1382,14 +1382,129 @@ local EasyMenu = function (settings, owner)
 end
 
 -- Default IGNORE options (set in the options panel) seed the import/export
--- dropdowns. kind is "import" or "export".
+-- dropdowns. kind is "import", "export" or "clear".
 local ignoreDefaultTargets = {}
 
-function MySlot:GetIgnoreDefaults(kind)
+-- The defaults and "Allow CLEAR before Import" live in the account-wide
+-- MyslotAccountSettings unless a character opts into its own copy in
+-- MyslotSettings (MyslotSettings.characterDefaults).
+local function DeepCopy(v)
+    if type(v) ~= "table" then
+        return v
+    end
+    local t = {}
+    for k, vv in pairs(v) do
+        t[k] = DeepCopy(vv)
+    end
+    return t
+end
+
+-- Compares two values, counting an unset value as false.
+local function LooseEqual(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then
+        return (a or false) == (b or false)
+    end
+    for k, v in pairs(a) do
+        if not LooseEqual(v, b[k]) then
+            return false
+        end
+    end
+    for k, v in pairs(b) do
+        if a[k] == nil and not LooseEqual(nil, v) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Compares the effective defaults, so a missing or empty kind matches one that
+-- the defaults menu has filled with the built-in values. Never mutates its inputs.
+local function DefaultIgnoreEqual(a, b)
+    a, b = a or {}, b or {}
+    local kinds = { import = true, export = true, clear = true }
+    for k in pairs(a) do kinds[k] = true end
+    for k in pairs(b) do kinds[k] = true end
+    for kind in pairs(kinds) do
+        local x, y = DeepCopy(a[kind] or {}), DeepCopy(b[kind] or {})
+        CreateSettingMenu(x)
+        CreateSettingMenu(y)
+        if not LooseEqual(x, y) then
+            return false
+        end
+    end
+    return true
+end
+
+local defaultSettingsReady = false
+
+-- Runs once saved variables are loaded. The first character to load seeds the
+-- account defaults with its own; any other character whose existing defaults
+-- differ keeps using them until it turns "Character-specific defaults" off.
+local function InitDefaultSettings()
+    if defaultSettingsReady then
+        return
+    end
+    defaultSettingsReady = true
+
     MyslotSettings = MyslotSettings or {}
-    MyslotSettings.defaultIgnore = MyslotSettings.defaultIgnore or {}
-    MyslotSettings.defaultIgnore[kind] = MyslotSettings.defaultIgnore[kind] or {}
-    return MyslotSettings.defaultIgnore[kind]
+    local char = MyslotSettings
+    local configured = char.defaultIgnore ~= nil or char.allowclearonimport ~= nil
+
+    if not MyslotAccountSettings then
+        MyslotAccountSettings = {
+            defaultIgnore = DeepCopy(char.defaultIgnore),
+            allowclearonimport = char.allowclearonimport,
+        }
+    end
+
+    if char.characterDefaults == nil then
+        local account = MyslotAccountSettings
+        char.characterDefaults = configured and not (
+            DefaultIgnoreEqual(char.defaultIgnore, account.defaultIgnore)
+            and (char.allowclearonimport and true or false) == (account.allowclearonimport and true or false)
+        )
+    end
+end
+
+function MySlot:IsCharacterDefaults()
+    InitDefaultSettings()
+    return MyslotSettings.characterDefaults and true or false
+end
+
+-- The table holding defaultIgnore and allowclearonimport for this character.
+function MySlot:GetDefaultSettings()
+    if self:IsCharacterDefaults() then
+        return MyslotSettings
+    end
+    return MyslotAccountSettings
+end
+
+function MySlot:IsClearOnImportAllowed()
+    return self:GetDefaultSettings().allowclearonimport and true or false
+end
+
+function MySlot:SetClearOnImportAllowed(allowed)
+    self:GetDefaultSettings().allowclearonimport = allowed and true or false
+end
+
+-- Switches between account-wide and character-specific defaults and reseeds
+-- the dropdowns from the newly active defaults.
+function MySlot:SetCharacterDefaults(enabled)
+    InitDefaultSettings()
+    MyslotSettings.characterDefaults = enabled and true or false
+    for kind, target in pairs(ignoreDefaultTargets) do
+        if target.reset then
+            target.reset()
+        end
+        self:ApplyIgnoreDefaults(kind)
+    end
+end
+
+function MySlot:GetIgnoreDefaults(kind)
+    local settings = self:GetDefaultSettings()
+    settings.defaultIgnore = settings.defaultIgnore or {}
+    settings.defaultIgnore[kind] = settings.defaultIgnore[kind] or {}
+    return settings.defaultIgnore[kind]
 end
 
 -- Copies the saved defaults of kind into its dropdown's opt. When key (and
@@ -1462,6 +1577,15 @@ local function CreateClearMenu(opt, onChanged)
     return menu
 end
 
+-- Empties a dropdown's opt in place (menus keep a reference to it) and reseeds
+-- it with seed's built-in defaults.
+local function ResetOpt(opt, seed)
+    for k in pairs(opt) do
+        opt[k] = nil
+    end
+    seed(opt)
+end
+
 function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
     local title = kind == "import" and L[" during Import"] or L[" during Export"]
     local settings = {
@@ -1475,7 +1599,7 @@ function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
         self:ApplyIgnoreDefaults(kind, key, subkey)
     end))
 
-    if kind == "import" and MyslotSettings.allowclearonimport then
+    if kind == "import" and MySlot:IsClearOnImportAllowed() then
         table.insert(settings, {
             isTitle = true,
             text = (DEFAULT or "Default") .. ": |cffff0000" .. L["CLEAR"] .. "|r" .. L[" before Import"],
@@ -1511,7 +1635,7 @@ do
             end
         end
 
-        if not MyslotSettings.allowclearonimport then
+        if not MySlot:IsClearOnImportAllowed() then
             return opt
         end
 
@@ -1616,7 +1740,7 @@ do
 
             -- Saved CLEAR defaults must not wipe anything once the user has
             -- turned "Allow CLEAR before Import" off.
-            if MyslotSettings.allowclearonimport then
+            if MySlot:IsClearOnImportAllowed() then
                 MySlot:Clear("MACRO", clearOpt.ignoreMacros)
                 MySlot:Clear("ACTION", clearOpt.ignoreActionBars)
                 if clearOpt.ignoreBindings.KEYBOARD or clearOpt.ignoreBindings.GAMEPAD then
@@ -1666,7 +1790,7 @@ do
 
         tAppendAll(settings, CreateSettingMenu(actionOpt))
 
-        if MyslotSettings.allowclearonimport then
+        if MySlot:IsClearOnImportAllowed() then
             table.insert(settings, {
                 isTitle = true,
                 text = "|cffff0000" .. L["CLEAR"] .. "|r" .. L[" before Import"],
@@ -1699,8 +1823,12 @@ do
     -- Seed the option tables with their defaults before anything reads them.
     CreateSettingMenu(actionOpt)
     CreateClearMenu(clearOpt)
-    ignoreDefaultTargets.import = { opt = actionOpt }
-    ignoreDefaultTargets.clear = { opt = clearOpt }
+    ignoreDefaultTargets.import = { opt = actionOpt, reset = function()
+        ResetOpt(actionOpt, CreateSettingMenu)
+    end }
+    ignoreDefaultTargets.clear = { opt = clearOpt, reset = function()
+        ResetOpt(clearOpt, CreateClearMenu)
+    end }
 
     ba:SetScript("OnClick", function(self, button)
         EasyMenu(BuildMenu(), self);
@@ -1756,7 +1884,9 @@ do
     }
 
     tAppendAll(settings, CreateSettingMenu(actionOpt, UpdateExportButtonState))
-    ignoreDefaultTargets.export = { opt = actionOpt, onChanged = UpdateExportButtonState }
+    ignoreDefaultTargets.export = { opt = actionOpt, onChanged = UpdateExportButtonState, reset = function()
+        ResetOpt(actionOpt, CreateSettingMenu)
+    end }
 
     UpdateExportButtonState()
 

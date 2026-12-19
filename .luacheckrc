@@ -11,6 +11,7 @@ exclude_files = {
 }
 
 globals = {
+    "MyslotAccountSettings",
     "MyslotExports",
     "MyslotSettings",
     "SLASH_MYSLOT1",
