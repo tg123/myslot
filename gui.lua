@@ -1037,6 +1037,32 @@ local function AllSettingMenuIgnored(opt)
     return true
 end
 
+-- Export-only entries that keep identifying details (the "# Player/Class/
+-- Talents" headers and the character name in the payload) out of the profile.
+local function CreateExportInfoMenu(opt, onChanged)
+    local function entry(text, key)
+        return {
+            text = text,
+            notCheckable = false,
+            isNotRadio = true,
+            keepShownOnClick = true,
+            func = function()
+                opt[key] = not opt[key]
+                if onChanged then onChanged(key) end
+            end,
+            checked = function()
+                return opt[key]
+            end,
+        }
+    end
+
+    return {
+        entry(L["Character Name"], "ignorePlayerName"),
+        entry(CLASS, "ignoreClass"),
+        entry(TALENTS, "ignoreTalent"),
+    }
+end
+
 local function DrawMenu(root, menuData)
     for _, m in ipairs(menuData) do
         if m.isTitle then
@@ -1599,6 +1625,12 @@ function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
         self:ApplyIgnoreDefaults(kind, key, subkey)
     end))
 
+    if kind == "export" then
+        tAppendAll(settings, CreateExportInfoMenu(self:GetIgnoreDefaults(kind), function(key)
+            self:ApplyIgnoreDefaults(kind, key)
+        end))
+    end
+
     if kind == "import" and MySlot:IsClearOnImportAllowed() then
         table.insert(settings, {
             isTitle = true,
@@ -1884,6 +1916,7 @@ do
     }
 
     tAppendAll(settings, CreateSettingMenu(actionOpt, UpdateExportButtonState))
+    tAppendAll(settings, CreateExportInfoMenu(actionOpt))
     ignoreDefaultTargets.export = { opt = actionOpt, onChanged = UpdateExportButtonState, reset = function()
         ResetOpt(actionOpt, CreateSettingMenu)
     end }
