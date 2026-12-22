@@ -1,122 +1,49 @@
-# Myslot
+# MySlot for WoW 3.3.5a
 
-## Introduction
-Myslot is a [World of Warcraft](http://www.battle.net/wow) Addon for transferring settings between accounts.
+Export and import your action bars, macros and key bindings on World of Warcraft 3.3.5a (Wrath of the Lich King), and keep them as named profiles. Tested on Warmane.
 
-Myslot can export your ActionBar Layout, Marcos and Key Bindings as a transfer-friendly text, 
-which can be copy/paste into notepad, sent via email, etc.
-Any character, even different class, can use Myslot to import those settings from the 'Exported text'
+Based on [Myslot](https://github.com/tg123/myslot) by tg123.
 
-## 3.3.5a Support (Legacy)
-This fork of MySlot is maintained to support **World of Warcraft 3.3.5a (WotLK)** and other legacy game versions. 
+## Install
 
-**Key fixes in this version:**
-- **UI Fix**: Restored the Interface Options menu which was missing in older game clients.
-- **Minimap Fix**: Resolved the "red square" icon bug and restored global compatibility for shared minimap libraries.
-- **Slash commands**: `/myslot clear` (no argument) and `/myslot trim` no longer raise Lua errors on 3.3.5a.
+1. Download this repository: **Code → Download ZIP**.
+2. Unzip it. You get a folder named like `myslot-master`.
+3. **Rename that folder to `MySlot`**. The name must match `MySlot.toc`, or the game will not load it.
+4. Move it to `World of Warcraft/Interface/AddOns/`, so the result is `Interface/AddOns/MySlot/MySlot.toc`.
+5. Restart the game (not just `/reload`), so the minimap icon loads.
 
-### Recommended for 3.3.5a: `legacy-3.3.5a/MySlot`
-The `legacy-3.3.5a/MySlot` folder holds a lightweight, single-file version written for the 3.3.5a client. It is the one tested in game on Warmane.
+## Use
 
-**Install:** copy `legacy-3.3.5a/MySlot` to `World of Warcraft/Interface/AddOns/MySlot` (the folder name must be `MySlot`, directly under `AddOns`). Restart the game client so the minimap icon texture loads. Use `/myslot` or the minimap icon to open it.
+Open the panel with `/myslot` or the minimap icon.
 
-**Features:**
-- Export and import action bars (slots 1-120, including stance and form bars), macros and key bindings.
-- Three checkboxes (Action Bars, Macros, Key Bindings) choose what is exported and what is applied on import.
-- Saved profiles with New, Save, Rename and Delete. The list shows the class and character of each profile.
+- **Export** writes the current setup as text in the box. Copy it to keep it or share it.
+- **Import** applies the text in the box, after a confirmation.
+- **Action Bars / Macros / Key Bindings** checkboxes choose what is exported and what is applied on import.
+- **Profiles:** pick one in the dropdown to load it into the box, then press Import. **New** saves the current setup under a new name, **Save** overwrites the selected profile, plus **Rename** and **Delete**. The list shows the class and character of each profile.
 
-**Fixes in this version:**
-- Profiles work for every class. Defaults are applied after SavedVariables load, which repairs accounts whose saved data had no profile list (the profile UI used to break there).
-- Pet abilities on the main bars (Hunter, Warlock, Death Knight ghoul) are exported and restored from the pet spell book.
-- A profile saved without macros or action bars no longer clears those slots on import.
-- Mounts are matched by spell ID, so the right mount is placed on another character. Equipment sets on the bars are kept.
-- Pasted strings are decoded in an empty sandbox: they can only contain data, never run code.
-- The minimap icon position is saved, and the icon is the Myslot keyboard logo.
+## What is saved
 
-**Good to know:**
-- Profiles are stored per WoW account (`MySlotDB`). Characters on another account do not see them; copy the exported text instead.
-- The checkboxes are account-wide and remembered. Saving with one unchecked leaves that category out of the profile, and the addon says so in chat.
-- Importing overwrites macros with the copy stored in the profile, and recreates deleted ones, while Macros is checked.
-- Importing a profile from another class prints a warning in chat. Spells your character does not know are skipped and counted; those slots keep their current action.
-- Each talent spec has its own action bars: an import changes the bars of the active spec only.
-- The Shaman totem bar is not saved.
+- Action bars, slots 1-120, including stance and form bars: spells, items, macros, mounts and pets, equipment sets, and pet abilities placed on the main bars.
+- Account and character macros, with their icon and text.
+- All key bindings.
 
-## Usage
+## Good to know
 
+- **Profiles belong to a WoW account.** Every character on that account sees them; characters on another account do not. To move a setup between accounts, copy the exported text.
+- **The checkboxes are remembered for the whole account.** If you save with one unchecked, that part is left out of the profile, and the addon says so in chat.
+- **Macros:** importing overwrites a macro with the copy stored in the profile, and recreates it if you deleted it. Uncheck Macros, or save the profile again, to avoid that.
+- **Another class:** a chat warning appears. Spells your character does not know are skipped and counted, and those slots keep what they had.
+- **Dual spec:** each spec has its own bars. An import changes the bars of the active spec only.
+- Importing is blocked in combat.
+- Not saved: the Shaman totem bar.
 
-### Export
-
-  1. Use command /myslot to toggle Myslot main UI
-  1. Click the 'Export' button
-  1. Save the `exported text` anywhere you want (e.g. nodepad as a txt)
-
-### Import
-  
-  1. Use command /myslot to toggle Myslot main UI
-  1. Paste `exported text` into textbox
-  1. Click the 'Import' button
- 
-### Clean up tools
-  
-
-  1. Clear all action slot on your action bar
-     
-    /myslot clear action
-
-  1. Clear all key bindings (blizzard default included)
-     
-    /myslot clear binding
- 
-### Import profile from command
-  
-
-You can use the command 'load' to import a profile by name
-     
-    /myslot load ProfileName
-
-You can add this line in a macro and safe it in your profile and swap from one profile to another by using the macro.
-
-
-## Get Myslot
-
- * Curse https://www.curseforge.com/wow/addons/myslot
- * Wowace http://www.wowace.com/addons/myslot
-
-## Contrubuting
-
- Source on Github <https://github.com/tg123/myslot>
-
-### Localization
-
-Localization is welcomed, Please visit 
-<http://www.wowace.com/addons/myslot/localization/>
-and submit your localization
-
-
-### Build your own Myslot
-
- * clone the source code into `Interface\Addons\Myslot`
+## Commands
 
 ```
-$ git clone https://github.com/tg123/myslot.git Myslot
+/myslot                  open or close the panel
+/run MySlot_Clearall()   empty all 120 action slots
 ```
- 
- * pull the localizations from wowace (optional)
 
-```
-./update_locale.sh
-```
- 
-#### Changing Protobuf
+## License
 
-Myslot use a modified version of [lua-pb](https://github.com/tg123/lua-pb) to serialize/deserialize the data. 
-You may want to change the data structure sometimes if you want add some new things to export.
-
-Please check [lua-pb](https://github.com/tg123/lua-pb) about how to generate protobuf stub files.
-
-
-## Copyright and License
-1. Copyright (C) 2009-2019 by Boshi Lian <farmer1992@gmail.com>
-1. Use of this software for profit purposes are NOT allowed except by prior arrangement and written consent of the author.
-1. This software is licensed under the [Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0.html)
-1. All rights of **Exported text** are owned by end-users.
+See [LICENSE](LICENSE).

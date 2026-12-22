@@ -1,3 +1,7 @@
 .*
-Myslot.zip
-*.wowace
+!.gitignore
+!.github/
+
+# local only: test suite and backups
+tests/
+*.bak*
