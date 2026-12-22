@@ -1,0 +1,15 @@
+## Interface: 30300
+## Title: MySlot
+## Notes: Export/Import action bars, macros and key bindings. Feedback farmer1992@gmail.com
+## Author: tg123 (3.3.5a core), packaged by Claude
+## Version: 3.4
+## SavedVariables: MySlotDB
+
+libs\LibStub\LibStub.lua
+libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+
+humbase64.lua
+MySlot.lua
+MySlot.xml

@@ -7,3 +7,4 @@ ignore:
   - protobuf/Myslot.proto
   - README.markdown
   - extract_locale.sh
+  - legacy-3.3.5a
