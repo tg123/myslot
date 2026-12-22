@@ -13,6 +13,33 @@ This fork of MySlot is maintained to support **World of Warcraft 3.3.5a (WotLK)*
 **Key fixes in this version:**
 - **UI Fix**: Restored the Interface Options menu which was missing in older game clients.
 - **Minimap Fix**: Resolved the "red square" icon bug and restored global compatibility for shared minimap libraries.
+- **Slash commands**: `/myslot clear` (no argument) and `/myslot trim` no longer raise Lua errors on 3.3.5a.
+
+### Recommended for 3.3.5a: `legacy-3.3.5a/MySlot`
+The `legacy-3.3.5a/MySlot` folder holds a lightweight, single-file version written for the 3.3.5a client. It is the one tested in game on Warmane.
+
+**Install:** copy `legacy-3.3.5a/MySlot` to `World of Warcraft/Interface/AddOns/MySlot` (the folder name must be `MySlot`, directly under `AddOns`). Restart the game client so the minimap icon texture loads. Use `/myslot` or the minimap icon to open it.
+
+**Features:**
+- Export and import action bars (slots 1-120, including stance and form bars), macros and key bindings.
+- Three checkboxes (Action Bars, Macros, Key Bindings) choose what is exported and what is applied on import.
+- Saved profiles with New, Save, Rename and Delete. The list shows the class and character of each profile.
+
+**Fixes in this version:**
+- Profiles work for every class. Defaults are applied after SavedVariables load, which repairs accounts whose saved data had no profile list (the profile UI used to break there).
+- Pet abilities on the main bars (Hunter, Warlock, Death Knight ghoul) are exported and restored from the pet spell book.
+- A profile saved without macros or action bars no longer clears those slots on import.
+- Mounts are matched by spell ID, so the right mount is placed on another character. Equipment sets on the bars are kept.
+- Pasted strings are decoded in an empty sandbox: they can only contain data, never run code.
+- The minimap icon position is saved, and the icon is the Myslot keyboard logo.
+
+**Good to know:**
+- Profiles are stored per WoW account (`MySlotDB`). Characters on another account do not see them; copy the exported text instead.
+- The checkboxes are account-wide and remembered. Saving with one unchecked leaves that category out of the profile, and the addon says so in chat.
+- Importing overwrites macros with the copy stored in the profile, and recreates deleted ones, while Macros is checked.
+- Importing a profile from another class prints a warning in chat. Spells your character does not know are skipped and counted; those slots keep their current action.
+- Each talent spec has its own action bars: an import changes the bars of the active spec only.
+- The Shaman totem bar is not saved.
 
 ## Usage
 
