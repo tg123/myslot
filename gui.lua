@@ -920,7 +920,11 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
         elseif what == "binding" then
             MySlot:Clear("BINDING", opt)
         else
-            Settings.OpenToCategory(MySlot.settingcategory.ID)
+            if Settings and Settings.OpenToCategory and MySlot.settingcategory then
+                Settings.OpenToCategory(MySlot.settingcategory.ID)
+            elseif InterfaceOptionsFrame_OpenToCategory and MySlot.settingcategory then
+                InterfaceOptionsFrame_OpenToCategory(MySlot.settingcategory)
+            end
         end
     elseif cmd == "trim" then
         if not MyslotExports then
@@ -935,7 +939,11 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
         while #exports > n do
             table.remove(exports, 1)
         end
-        C_UI.Reload()
+        if C_UI and C_UI.Reload then
+            C_UI.Reload()
+        else
+            ReloadUI()
+        end
     else
         f:Show()
     end
