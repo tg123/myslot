@@ -24,6 +24,7 @@ local function ci(fn)
         Host.reset()
         local ok, err = pcall(fn, _G.WowStub)
         _G.C_CVar, _G.GetCVarInfo, _G.SetCVar = api, info, setter
+        _G.ConsoleGetAllCommands = nil
         if not ok then error(err, 0) end
     end
 end
@@ -32,6 +33,24 @@ local function seed(stub, name, value, flags)
     flags = flags or {}
     flags.value = value
     stub.cvars[name] = flags
+end
+
+-- Seeds { name, value, default, category } rows and lets the client list them.
+local function catalog(stub, rows)
+    local commands = { { command = "reloadui", commandType = Enum.ConsoleCommandType.Command,
+        category = Enum.ConsoleCategory.Game } }
+    for _, row in ipairs(rows) do
+        seed(stub, row[1], row[2], { default = row[3] })
+        commands[#commands + 1] = { command = row[1], category = Enum.ConsoleCategory[row[4]],
+            commandType = Enum.ConsoleCommandType.Cvar }
+    end
+    _G.ConsoleGetAllCommands = function() return commands end
+end
+
+local function exported(entries)
+    local out = {}
+    for _, entry in ipairs(entries) do out[entry.name] = entry.value end
+    return out
 end
 
 local function notices(stub, text)
@@ -511,6 +530,96 @@ T.describe("CVars", function()
         ui.menu:Find(MySlot.L["CVars"]):Click()
         ui.exportButton.scripts.OnClick()
         T.assert.equal(text, ui.harnessEdit:GetText())
+    end))
+
+    T.it("exports every changed CVar of the selected kinds only", ci(function(stub)
+        catalog(stub, {
+            { "autoLootDefault", "0", "0", "Game" },
+            { "cameraDistanceMaxZoomFactor", "2.6", "1.9", "Game" },
+            { "SpellQueueWindow", "400", "400", "Game" },
+            { "GamePadCursorSpeedMax", "2", "1", "Default" },
+            { "Sound_MasterVolume", "0.5", "1.0", "Sound" },
+            { "graphicsQuality", "7", "5", "Default" },
+            { "mouseSpeed", "1.5", "1.0", "Game" },
+        })
+        local ui = { autoLootDefault = "0", cameraDistanceMaxZoomFactor = "2.6", GamePadCursorSpeedMax = "2" }
+        local sys = { Sound_MasterVolume = "0.5", graphicsQuality = "7", mouseSpeed = "1.5" }
+        T.assert.same(ui, exported(MySlot:GetCVars({ ui = true })))
+        T.assert.same(sys, exported(MySlot:GetCVars({ system = true })))
+
+        local opt = options(true)
+        opt.ignoreSystemCVars = false
+        T.assert.same(sys, exported(MySlot:Import(MySlot:Export(opt), {}).cvar))
+    end))
+
+    T.it("never exports or applies private, state, debug and device CVars", ci(function(stub)
+        local rows = {
+            { "lastCharacterGuid", "Player-1-0001", "", "Game" },
+            { "agentUID", "secret", "", "Game" },
+            { "trackedQuests", "v11", "", "Game" },
+            { "timeMgrAlarmMessage", "call mom", "", "Game" },
+            { "textLocale", "deDE", "enUS", "Game" },
+            { "scriptErrors", "1", "0", "Game" },
+            { "addonCombatRestrictionsForced", "1", "0", "Game" },
+            { "portal", "EU", "US", "Net" },
+            { "taintLog", "2", "0", "Debug" },
+            { "synchronizeConfig", "0", "1", "Default" },
+            { "GxApi", "D3D11", "auto", "Graphics" },
+            { "Sound_OutputDriverName", "Bob's AirPods", "", "Sound" },
+        }
+        catalog(stub, rows)
+        local both = { ui = true, system = true }
+        T.assert.equal(0, #MySlot:GetCVars(both))
+        local entries = {}
+        for _, row in ipairs(rows) do entries[#entries + 1] = { name = row[1], value = "x" } end
+        local applied, skipped = MySlot:ApplyCVars(entries, both)
+        T.assert.equal(0, applied)
+        T.assert.equal(#rows, skipped)
+        T.assert.equal(0, #stub.cvar_writes)
+        T.assert.is_true(notices(stub, "...and 2 more CVar messages"))
+    end))
+
+    T.it("applies only the selected kinds, quality presets before individual settings", ci(function(stub)
+        catalog(stub, {
+            { "cameraFollowTest", "0", "0", "Game" },
+            { "farclip", "1000", "1000", "Graphics" },
+            { "graphicsShadowQuality", "1", "1", "Graphics" },
+            { "graphicsQuality", "1", "1", "Default" },
+        })
+        local entries = {
+            { name = "farclip", value = "5000" },
+            { name = "graphicsShadowQuality", value = "3" },
+            { name = "graphicsQuality", value = "7" },
+            { name = "cameraFollowTest", value = "1" },
+        }
+        local applied, skipped = MySlot:ApplyCVars(entries, { ui = true })
+        T.assert.equal(1, applied)
+        T.assert.equal(0, skipped)
+        T.assert.equal("cameraFollowTest", stub.cvar_writes[1].name)
+        T.assert.equal(1, #stub.cvar_writes)
+
+        T.assert.equal(3, (MySlot:ApplyCVars(entries, { system = true })))
+        T.assert.equal("graphicsQuality", stub.cvar_writes[2].name)
+        T.assert.equal("graphicsShadowQuality", stub.cvar_writes[3].name)
+        T.assert.equal("farclip", stub.cvar_writes[4].name)
+    end))
+
+    T.it("backs up CVars the import changes even when they are at their default", ci(function(stub)
+        catalog(stub, { { "Sound_MasterVolume", "0.5", "1.0", "Sound" } })
+        local opt = options(true)
+        opt.ignoreSystemCVars = false
+        local text = MySlot:Export(opt)
+        stub.cvars.Sound_MasterVolume.value = "1.0"
+        local ui = gui()
+        ui.harnessEdit:SetText(text)
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        ui.menu:Find(MySlot.L["CVars (graphics, sound, hardware)"]):Click()
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.equal("0.5", stub.cvars.Sound_MasterVolume.value)
+        local backup = MySlot:Import(ui.MyslotExports.backups[1].value, {})
+        MySlot:RecoverData(backup, { actionOpt = opt })
+        T.assert.equal("1.0", stub.cvars.Sound_MasterVolume.value)
     end))
 
     T.it("round-trips a real CVar and always restores its original value", function()

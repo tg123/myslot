@@ -65,6 +65,7 @@ read_globals = {
     "C_UI",
     "ClearCursor",
     "CloseDropDownMenus",
+    "ConsoleGetAllCommands",
     "CooldownManagerLayout_GetClassAndSpecTag",
     "CooldownManagerLayout_GetID",
     "CooldownManagerLayout_GetName",

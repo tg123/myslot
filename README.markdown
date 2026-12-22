@@ -17,7 +17,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Action bars** — every bar, including the main action bar pages, stance bars and the Skyriding bar
 - **Macros** — both account‑wide and character‑specific
 - **Key bindings** — every key bound to an action, including gamepad buttons
-- **Gameplay/UI CVars** *(opt-in)* — transfer curated preferences such as auto-loot, casting, action-bar locking, cooldown text, nameplates, and status text
+- **CVars** *(opt-in)* — transfer your game settings such as auto-loot, casting, camera, nameplates, raid frames and combat text; graphics, sound and hardware settings have their own option
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
 - **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
@@ -75,28 +75,37 @@ and an import stops if you enter combat while it is running.
 
 Talent loadout strings only exist since Dragonflight, so none of this is shown on Classic versions.
 
-### Gameplay/UI CVars *(opt-in)*
+### CVars *(opt-in)*
 
 CVars are ignored by default, independently for export and import. Open the arrow menu beside
-**Export** or **Import** and uncheck **CVars** under **IGNORE** to include them.
-To include them every time, uncheck **CVars** in the default IGNORE menus in the Myslot options panel.
+**Export** or **Import** and uncheck under **IGNORE**:
+
+- **CVars** — gameplay and interface settings
+- **CVars (graphics, sound, hardware)** — settings that suit one computer, such as quality, resolution,
+  volume and mouse speed; best kept for your own characters rather than shared profiles
+
+To include them every time, uncheck them in the default IGNORE menus in the Myslot options panel.
 For a CVar-only profile, ignore the other categories when exporting and importing.
 The automatic pre-import backup includes your current CVars when CVar import is selected;
-to restore them, load the backup and uncheck **CVars** in the import menu again.
+to restore them, load the backup and uncheck the same CVar options in the import menu again.
 A failed CVar backup stops import even when **Force Import** is enabled.
 `/myslot load <ProfileName>` does not apply CVars.
 
-Only an explicit list of gameplay and UI preferences is transferred. Graphics, audio, hardware,
-network, account identity, tutorial progress, arbitrary addon variables, chat-window positions,
-and Edit Mode layouts are not included. This is not a backup of every Blizzard setting:
-for example, modified-click casting keys are not CVars and are not transferred by this category.
-Values equal to Blizzard defaults are included so they can replace different destination preferences.
+Myslot asks the game for all its CVars and exports the ones you changed from their default.
+A few common gameplay settings (auto-loot, nameplates, status text and similar) are exported even at
+their default, so they replace a different value on the destination; any other setting that is at its
+default when exported is left as it is on import.
+
+Never included: account and character identity, network and login, tracked quests and other
+per-character state, tutorial progress, client language, debugging, and the names of your graphics
+and sound devices. Chat-window positions, Edit Mode layouts and modified-click casting keys are not
+CVars and are not transferred by this category.
 
 Unavailable, locked, secure, or read-only CVars are skipped. Settings are also skipped when the
 client does not report whether a CVar is locked or secure; if the read-only flag is not reported, a
 write to a read-only CVar is reported as failed. The category is hidden when the required APIs
-are absent. Each skipped or failed imported setting is reported, and other supported settings
-continue to apply. Some preferences are account-wide and can affect other characters on that account.
+are absent. Skipped and failed settings are counted, with the first few named in chat, and other
+supported settings continue to apply. Some settings take effect only after a `/reload` or game restart. Some preferences are account-wide and can affect other characters on that account.
 Myslot uses Blizzard's CVar setter rather than resetting settings or running console commands.
 
 ### Share in chat

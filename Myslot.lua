@@ -1095,6 +1095,8 @@ end
 do
     -- Explicit gameplay/UI settings from Blizzard_SettingsDefinitions_Frame.
     -- Related presentation values are applied in the same order as Blizzard's UI.
+    -- These are always exported, even at their default; every other CVar the
+    -- client lists is exported only when changed from its default.
     local names = {
         "autoLootDefault", "deselectOnClick", "interactOnLeftClick", "autoClearAFK",
         "autointeract", "cameraSmoothTrackingStyle", "cameraWaterCollision", "cameraSmoothStyle",
@@ -1112,6 +1114,135 @@ do
     local allowed = {}
     for _, name in ipairs(names) do allowed[name:lower()] = name end
 
+    local function Set(list)
+        local set = {}
+        for name in list:gmatch("%S+") do set[name] = true end
+        return set
+    end
+
+    -- Everything below is matched against lower-case names.
+
+    -- Never transferred: profiles are shared publicly and pasted from strangers,
+    -- so keep out identity, progress, per-character state, client language,
+    -- debugging, and anything that picks a device or renderer by name.
+    local blocked = Set([[
+        activecufprofile autofilledmulticastslots checkaddonversion currentgamemode
+        disableuseraddonsbydefault enableassettracking enableconnecttophotosharing
+        enablequestcachelogging eventschedulerlastupdate excludedcensorsources
+        launchagent maxlevelspecsused notifiedofnewmail overridearchive questlogopen
+        sortdiskreads streamstatusmessage talentframeshown talentpointsspent
+        validateframexml combatloguniquefilename combatlogretentiontime
+        allowsoftwarerenderer allowsoftwarerendererdx12 driverversioncheck
+        gxadapter gxapi gxnewresolution hotreloadmodels hwdetect textureerrorcolors
+        voiceinputdevice voiceoutputdevice voiceselfdeafened voiceselfmuted
+    ]])
+    local blockedPatterns = {
+        "^account", "^acknowledged", "^actioned", "^addon", "^character", "^closed",
+        "^clubfinder", "^ej", "^endeavor", "^engine", "^hardtracked", "^hasclicked",
+        "^hasdeclined", "^hasselected", "^highest", "^imagesharing", "^last", "^latest",
+        "^lfd", "^lfglist", "^lfgselected", "^num", "^performed", "^perksactivities",
+        "^pvplocklist", "^pvpselected", "^seen", "^smoothunitphasing", "^timemgralarm",
+        "^tracked", "^unlocked", "^gxmt", "^gxcompat", "^videooptionsversion",
+        "camerasaved", "collapsed", "debug", "drivername", "fraudwarning", "guid$",
+        "infoshown$", "alreadyshown$", "exampleshown$", "locale$", "luaerror",
+        "needsturnstrafe", "scripterror", "survey", "tutorial", "uid$", "version$",
+    }
+
+    -- The "Default" category is mostly engine internals; these are the settings in it.
+    local defaultCategory = Set("enablewowmouse ttsusecharactersettings turnspeed")
+
+    -- Tied to the machine although the client files them under other categories.
+    local system = Set([[
+        enablemousespeed exclusivewindowmode gamepadbackend gamepadenable
+        gamepadsingleactiveid giquality groundeffectanimation gxfullscreenresolution
+        gxmaximize gxwindowedresolution mouseacceleration mousespeed pbrliquiddetail
+        preloadplayermodels raidgiquality raidgroundeffectanimation raidpbrliquiddetail
+        rawmouseenable usehighresolutionuitextures usehighrestextures voiceprovider
+        wineplatformtts accessibilityscreennarrationvoice remotetexttospeechvoice
+    ]])
+    local systemPatterns = { "^graphics", "^raidgraphics", "^caa.*voice$" }
+
+    local function Matches(name, patterns)
+        for _, pattern in ipairs(patterns) do
+            if name:find(pattern) then return true end
+        end
+        return false
+    end
+
+    -- "ui", "system" (graphics, sound, hardware) or nil when it must not transfer.
+    local function Classify(name, category)
+        name = name:lower()
+        if allowed[name] then return "ui" end
+        if blocked[name] or Matches(name, blockedPatterns) then return nil end
+        if system[name] or Matches(name, systemPatterns) then return "system" end
+
+        local c = Enum.ConsoleCategory
+        if category == c.Graphics or category == c.Sound then return "system" end
+        if category == c.Game or category == c.Combat then return "ui" end
+        if category == c.Default and (defaultCategory[name] or name:find("^gamepad")) then
+            return "ui"
+        end
+        return nil
+    end
+
+    local function CanListCVars()
+        return type(_G.ConsoleGetAllCommands) == "function"
+            and Enum ~= nil and Enum.ConsoleCategory ~= nil and Enum.ConsoleCommandType ~= nil
+    end
+
+    -- lower-case name -> { name =, kind = } for every CVar that may transfer on
+    -- this client, plus the names in a stable order.
+    local function ListCVars()
+        local catalog, order = {}, {}
+        for _, name in ipairs(names) do
+            catalog[name:lower()] = { name = name, kind = "ui" }
+            order[#order + 1] = name
+        end
+        if CanListCVars() then
+            local extra = {}
+            for _, info in ipairs(_G.ConsoleGetAllCommands()) do
+                local name = info.command
+                if info.commandType == Enum.ConsoleCommandType.Cvar and type(name) == "string"
+                    and not catalog[name:lower()] then
+                    local kind = Classify(name, info.category)
+                    if kind then
+                        catalog[name:lower()] = { name = name, kind = kind }
+                        extra[#extra + 1] = name
+                    end
+                end
+            end
+            -- Quality presets overwrite the individual graphics settings, so they go first.
+            local function rank(name)
+                if name:find("^graphicsquality$") or name:find("^raidgraphicsquality$") then return 1 end
+                return Matches(name, { "^graphics", "^raidgraphics" }) and 2 or 3
+            end
+            table.sort(extra, function(a, b)
+                a, b = a:lower(), b:lower()
+                local ra, rb = rank(a), rank(b)
+                if ra ~= rb then return ra < rb end
+                return a < b
+            end)
+            for _, name in ipairs(extra) do order[#order + 1] = name end
+        end
+        return catalog, order
+    end
+
+    local MAX_CVAR_NOTICES = 10
+
+    -- Prints the first few per-CVar notices; a profile from another game version
+    -- can have hundreds.
+    local function Notices(self)
+        local count = 0
+        return function(text)
+            count = count + 1
+            if count <= MAX_CVAR_NOTICES then self:Print(text) end
+        end, function()
+            if count > MAX_CVAR_NOTICES then
+                self:Print(L["...and %d more CVar messages"]:format(count - MAX_CVAR_NOTICES))
+            end
+        end
+    end
+
     local function APIs()
         local info = (C_CVar and C_CVar.GetCVarInfo) or _G.GetCVarInfo
         local set = (C_CVar and C_CVar.SetCVar) or _G.SetCVar
@@ -1121,6 +1252,19 @@ do
     function MySlot:IsCVarSupported()
         local info, set = APIs()
         return type(info) == "function" and type(set) == "function"
+    end
+
+    function MySlot:IsSystemCVarSupported()
+        return self:IsCVarSupported() and CanListCVars()
+    end
+
+    -- Which kinds of CVar the given IGNORE options include; nil when none.
+    function MySlot:GetCVarKinds(opt)
+        local kinds = {
+            ui = opt.ignoreCVars == false or nil,
+            system = opt.ignoreSystemCVars == false or nil,
+        }
+        return next(kinds) and kinds or nil
     end
 
     local function Pack(...)
@@ -1143,22 +1287,38 @@ do
         if returned < 6 or locked ~= false or secure ~= false or readOnly ~= false then
             return nil, L["CVar is protected or its permissions are unavailable"]
         end
-        return value
+        return value, nil, nil, r[3]
     end
 
-    function MySlot:GetCVars()
+    -- kinds: see GetCVarKinds, gameplay/UI only when omitted. also: CVar entries
+    -- (an import about to happen) whose current values are included even when at
+    -- their default, so that a backup can put them back.
+    function MySlot:GetCVars(kinds, also)
         if not self:IsCVarSupported() then
             self:Print(L["CVar API unavailable"])
             return nil
         end
+        kinds = kinds or { ui = true }
+        local required = {}
+        for _, entry in ipairs(also or {}) do
+            if type(entry.name) == "string" then required[entry.name:lower()] = true end
+        end
+
+        local catalog, order = ListCVars()
         local entries = {}
-        for _, name in ipairs(names) do
-            local value, reason, failed = Read(name)
-            if failed then
+        for i, name in ipairs(order) do
+            local key = name:lower()
+            local value, reason, failed, default
+            local mustKeep = allowed[key] or required[key]
+            if kinds[catalog[key].kind] then
+                value, reason, failed, default = Read(name)
+            end
+            if failed and mustKeep then
                 self:Print(L["Could not read CVar %s: %s"]:format(name, reason))
                 return nil -- A selected-category backup must not silently lose values.
             end
-            if value ~= nil then
+            if i % 100 == 0 then MaybeYield() end
+            if value ~= nil and (mustKeep or value ~= default) then
                 local entry = _MySlot.CVar()
                 entry.name, entry.value = name, value
                 entries[#entries + 1] = entry
@@ -1167,15 +1327,24 @@ do
         return entries
     end
 
-    function MySlot:ApplyCVars(entries)
+    -- Entries of a kind that is not selected are left out without a message.
+    function MySlot:ApplyCVars(entries, kinds)
+        kinds = kinds or { ui = true }
         local applied, skipped, failed = 0, 0, 0
         local pending = {}
+        local changed = false
+        local notice, finishNotices = Notices(self)
+        local catalog, order = ListCVars()
         for _, entry in ipairs(entries or {}) do
             local name = type(entry) == "table" and entry.name
-            local canonical = type(name) == "string" and allowed[name:lower()]
+            local known = type(name) == "string" and catalog[name:lower()]
+            local canonical = known and known.name
+            local unselected = known and not kinds[known.kind]
             local reason
-            if not canonical then
-                reason = L["CVar is not in the gameplay/UI allowlist"]
+            if unselected then
+                reason = nil
+            elseif not canonical then
+                reason = L["CVar can't be transferred or doesn't exist on this client"]
             elseif type(entry.value) ~= "string" or entry.value:find("\0", 1, true) then
                 reason = L["Invalid CVar value"]
             elseif pending[canonical] ~= nil then
@@ -1183,15 +1352,18 @@ do
             end
             if reason then
                 skipped = skipped + 1
-                self:Print(L["Skipped CVar %s: %s"]:format(tostring(name or "?"), reason))
-            else
+                notice(L["Skipped CVar %s: %s"]:format(tostring(name or "?"), reason))
+            elseif not unselected then
                 pending[canonical] = entry.value
             end
         end
 
-        for _, name in ipairs(names) do
+        local processed = 0
+        for _, name in ipairs(order) do
             local value = pending[name]
             if value ~= nil then
+                processed = processed + 1
+                if processed % 50 == 0 then MaybeYield() end
                 local current, reason = Read(name)
                 local _, set = APIs()
                 if InCombatLockdown() then
@@ -1201,7 +1373,7 @@ do
                 end
                 if reason then
                     skipped = skipped + 1
-                    self:Print(L["Skipped CVar %s: %s"]:format(name, reason))
+                    notice(L["Skipped CVar %s: %s"]:format(name, reason))
                 elseif current == value then
                     applied = applied + 1
                 else
@@ -1211,14 +1383,19 @@ do
                         failed = failed + 1
                         local detail = not ok and tostring(result)
                             or readReason or L["CVar value was not accepted"]
-                        self:Print(L["Could not apply CVar %s: %s"]:format(name, detail))
+                        notice(L["Could not apply CVar %s: %s"]:format(name, detail))
                     else
                         applied = applied + 1
+                        changed = true
                     end
                 end
             end
         end
+        finishNotices()
         self:Print(L["CVars: %d applied, %d skipped, %d failed."]:format(applied, skipped, failed))
+        if changed then
+            self:Print(L["Some CVars take effect after you /reload or restart the game."])
+        end
         return applied, skipped, failed
     end
 end
@@ -1332,8 +1509,9 @@ function MySlot:Export(opt)
         end
     end
 
-    if opt.ignoreCVars == false then
-        msg.cvar = self:GetCVars()
+    local cvarKinds = self:GetCVarKinds(opt)
+    if cvarKinds then
+        msg.cvar = self:GetCVars(cvarKinds, opt.backupCVars)
         if not msg.cvar then return nil end
     end
 
@@ -2603,8 +2781,9 @@ function MySlot:RecoverData(msg, opt)
     end
 
 
-    if opt.actionOpt.ignoreCVars == false and not IsEmptyTable(msg.cvar) then
-        self:ApplyCVars(msg.cvar)
+    local cvarKinds = self:GetCVarKinds(opt.actionOpt)
+    if cvarKinds and not IsEmptyTable(msg.cvar) then
+        self:ApplyCVars(msg.cvar, cvarKinds)
     end
 
     MySlot:Print(L["All slots were restored"])

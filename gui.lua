@@ -697,6 +697,9 @@ local function CreateSettingMenu(opt, onChanged)
     if opt.ignoreCVars == nil then
         opt.ignoreCVars = true
     end
+    if opt.ignoreSystemCVars == nil then
+        opt.ignoreSystemCVars = true
+    end
 
     -- https://warcraft.wiki.gg/wiki/Action_slot
     local actionbarlist = {
@@ -957,6 +960,19 @@ local function CreateSettingMenu(opt, onChanged)
                 return opt.ignoreCVars
             end,
         },
+        {
+            text = L["CVars (graphics, sound, hardware)"],
+            notCheckable = false,
+            isNotRadio = true,
+            keepShownOnClick = true,
+            func = function()
+                opt.ignoreSystemCVars = not opt.ignoreSystemCVars
+                if onChanged then onChanged("ignoreSystemCVars") end
+            end,
+            checked = function()
+                return opt.ignoreSystemCVars
+            end,
+        },
     }
 
     -- Some categories are retail-only; drop their entries where the client
@@ -971,6 +987,9 @@ local function CreateSettingMenu(opt, onChanged)
     end
     if not MySlot:IsCVarSupported() then
         unsupported[L["CVars"]] = true
+    end
+    if not MySlot:IsSystemCVarSupported() then
+        unsupported[L["CVars (graphics, sound, hardware)"]] = true
     end
     if not MySlot:IsPetActionBarSupported() then
         unsupported[PET .. " " .. ACTIONBARS_LABEL] = true
@@ -1031,6 +1050,10 @@ local function AllSettingMenuIgnored(opt)
     end
 
     if MySlot:IsCVarSupported() and opt.ignoreCVars == false then
+        return false
+    end
+
+    if MySlot:IsSystemCVarSupported() and opt.ignoreSystemCVars == false then
         return false
     end
 
@@ -1574,6 +1597,7 @@ local function CreateClearMenu(opt, onChanged)
         [PET .. " " .. ACTIONBARS_LABEL] = true,
         [L["Cooldown Manager"]] = true,
         [L["CVars"]] = true,
+        [L["CVars (graphics, sound, hardware)"]] = true,
     }
     for i = #menu, 1, -1 do
         if menu[i].text and excluded[menu[i].text] then
@@ -1753,12 +1777,14 @@ do
             end
 
             MySlot:Print(L["Starting backup..."])
-            local backup = MySlot:Export(BackupOpt())
+            local backupOpt = BackupOpt()
+            backupOpt.backupCVars = msg.cvar
+            local backup = MySlot:Export(backupOpt)
 
             if not backup then
                 MySlot:Print(L["Backup failed"])
 
-                if not forceImport or actionOpt.ignoreCVars == false then
+                if not forceImport or MySlot:GetCVarKinds(actionOpt) then
                     return
                 end
             end
