@@ -47,7 +47,7 @@ local function catalog(stub, rows)
     _G.ConsoleGetAllCommands = function() return commands end
 end
 
-local function exported(entries)
+local function values_by_name(entries)
     local out = {}
     for _, entry in ipairs(entries) do out[entry.name] = entry.value end
     return out
@@ -544,12 +544,12 @@ T.describe("CVars", function()
         })
         local ui = { autoLootDefault = "0", cameraDistanceMaxZoomFactor = "2.6", GamePadCursorSpeedMax = "2" }
         local sys = { Sound_MasterVolume = "0.5", graphicsQuality = "7", mouseSpeed = "1.5" }
-        T.assert.same(ui, exported(MySlot:GetCVars({ ui = true })))
-        T.assert.same(sys, exported(MySlot:GetCVars({ system = true })))
+        T.assert.same(ui, values_by_name(MySlot:GetCVars({ ui = true })))
+        T.assert.same(sys, values_by_name(MySlot:GetCVars({ system = true })))
 
         local opt = options(true)
         opt.ignoreSystemCVars = false
-        T.assert.same(sys, exported(MySlot:Import(MySlot:Export(opt), {}).cvar))
+        T.assert.same(sys, values_by_name(MySlot:Import(MySlot:Export(opt), {}).cvar))
     end))
 
     T.it("never exports or applies private, state, debug and device CVars", ci(function(stub)
