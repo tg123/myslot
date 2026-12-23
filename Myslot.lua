@@ -1322,6 +1322,7 @@ do
     -- (an import about to happen) whose current values are included even when at
     -- their default, so that a backup can put them back. If those entries have a
     -- graphics preset, every system value is included: it may change any of them.
+    -- Returns nil when a value that has to be included can't be read.
     function MySlot:GetCVars(kinds, also)
         if not self:IsCVarSupported() then
             self:Print(L["CVar API unavailable"])
@@ -1344,6 +1345,7 @@ do
             local key = name:lower()
             local value, reason, failed, default
             local mustKeep = allowed[key] or required[key]
+                or (hasPreset and catalog[key].kind == "system")
             if kinds[catalog[key].kind] then
                 value, reason, failed, default = Read(name)
             end
@@ -1356,8 +1358,7 @@ do
                 notice(L["Could not read CVar %s: %s"]:format(name, reason))
             end
             if i % 100 == 0 then MaybeYield() end
-            if value ~= nil and (mustKeep or value ~= default
-                or (hasPreset and catalog[key].kind == "system")) then
+            if value ~= nil and (mustKeep or value ~= default) then
                 local entry = _MySlot.CVar()
                 entry.name, entry.value = name, value
                 entries[#entries + 1] = entry

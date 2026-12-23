@@ -789,6 +789,24 @@ T.describe("CVars", function()
         T.assert.equal(nil, MySlot:Export(opt))
     end))
 
+    T.it("fails the backup when a CVar that an imported preset may change is unreadable", ci(function(stub)
+        preset_client(stub)
+        stub.cvars.farclip.read_error = "broken"
+        local opt = options(true)
+        opt.ignoreSystemCVars = false
+        T.assert.not_nil(MySlot:Export(opt))
+        opt.backupCVars = { { name = "shadowTextureSize", value = "7024" } }
+        T.assert.not_nil(MySlot:Export(opt))
+
+        opt.backupCVars = { { name = "graphicsQuality", value = "7" } }
+        T.assert.equal(nil, MySlot:Export(opt))
+        T.assert.is_true(notices(stub, "Could not read CVar farclip: "))
+
+        -- The preset is not applied when its kind is not selected.
+        opt.ignoreCVars, opt.ignoreSystemCVars = false, true
+        T.assert.not_nil(MySlot:Export(opt))
+    end))
+
     T.it("round-trips a real CVar and always restores its original value", function()
         if not Host.in_wow then T.skip("in-game only") end
         if not MySlot:IsCVarSupported() then T.skip("CVar API unavailable") end

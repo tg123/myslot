@@ -97,7 +97,8 @@ their default, so they replace a different value on the destination; any other s
 default when exported is left as it is on import. If the overall graphics quality in the profile makes the
 game change settings that are not in it, Myslot puts those back; an individual level such as shadow quality
 still sets everything behind it. The backup before importing graphics levels has all your graphics, sound and
-hardware settings. CVars that can't be read are reported and left out of the export.
+hardware settings. CVars that can't be read are reported and left out of the export, except that a read error on
+one of the common settings above, or on one the import may change, makes the export or backup fail.
 If combat starts while CVars are being applied, the import stops; import again after combat to finish.
 
 Never included: account and character identity, network and login, tracked quests and other
