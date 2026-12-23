@@ -94,11 +94,15 @@ A failed CVar backup stops import even when **Force Import** is enabled.
 Myslot asks the game for all its CVars and exports the ones you changed from their default.
 A few common gameplay settings (auto-loot, nameplates, status text and similar) are exported even at
 their default, so they replace a different value on the destination; any other setting that is at its
-default when exported is left as it is on import.
+default when exported is left as it is on import. If the overall graphics quality in the profile makes the
+game change settings that are not in it, Myslot puts those back; an individual level such as shadow quality
+still sets everything behind it. The backup before importing graphics levels has all your graphics, sound and
+hardware settings. CVars that can't be read are reported and left out of the export.
+If combat starts while CVars are being applied, the import stops; import again after combat to finish.
 
 Never included: account and character identity, network and login, tracked quests and other
-per-character state, tutorial progress, client language, debugging, and the names of your graphics
-and sound devices. Chat-window positions, Edit Mode layouts and modified-click casting keys are not
+per-character state, tutorial progress, client language, debugging, and which graphics, sound,
+monitor or gamepad device you use. Chat-window positions, Edit Mode layouts and modified-click casting keys are not
 CVars and are not transferred by this category.
 
 Unavailable, locked, secure, or read-only CVars are skipped. Settings are also skipped when the

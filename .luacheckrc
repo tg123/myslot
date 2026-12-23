@@ -48,6 +48,7 @@ read_globals = {
     "ClassTalentImportExportMixin",
     "C_ClassTalents",
     "C_ClickBindings",
+    "C_Console",
     "C_CooldownViewer",
     "C_CVar",
     "C_EquipmentSet",

@@ -1124,16 +1124,16 @@ do
 
     -- Never transferred: profiles are shared publicly and pasted from strangers,
     -- so keep out identity, progress, per-character state, client language,
-    -- debugging, and anything that picks a device or renderer by name.
+    -- debugging, and anything that picks a device or renderer by name or index.
     local blocked = Set([[
-        activecufprofile autofilledmulticastslots checkaddonversion currentgamemode
+        activecufprofile autofilledmulticastslots autoquestpopups checkaddonversion currentgamemode
         disableuseraddonsbydefault enableassettracking enableconnecttophotosharing
-        enablequestcachelogging eventschedulerlastupdate excludedcensorsources
-        launchagent maxlevelspecsused notifiedofnewmail overridearchive questlogopen
+        enablequestcachelogging eventreminders eventschedulerlastupdate excludedcensorsources
+        launchagent majorfactionrenownmap maxlevelspecsused notifiedofnewmail overridearchive questlogopen
         sortdiskreads streamstatusmessage talentframeshown talentpointsspent
         validateframexml combatloguniquefilename combatlogretentiontime
         allowsoftwarerenderer allowsoftwarerendererdx12 driverversioncheck
-        gxadapter gxapi gxnewresolution hotreloadmodels hwdetect textureerrorcolors
+        gamepadsingleactiveid gxadapter gxapi gxmonitor gxnewresolution hotreloadmodels hwdetect textureerrorcolors
         voiceinputdevice voiceoutputdevice voiceselfdeafened voiceselfmuted
     ]])
     local blockedPatterns = {
@@ -1143,7 +1143,7 @@ do
         "^lfd", "^lfglist", "^lfgselected", "^num", "^performed", "^perksactivities",
         "^pvplocklist", "^pvpselected", "^seen", "^smoothunitphasing", "^timemgralarm",
         "^tracked", "^unlocked", "^gxmt", "^gxcompat", "^videooptionsversion",
-        "camerasaved", "collapsed", "debug", "drivername", "fraudwarning", "guid$",
+        "camerasaved", "collapsed", "debug", "driverindex", "drivername", "fraudwarning", "guid$",
         "infoshown$", "alreadyshown$", "exampleshown$", "locale$", "luaerror",
         "needsturnstrafe", "scripterror", "survey", "tutorial", "uid$", "version$",
     }
@@ -1154,7 +1154,7 @@ do
     -- Tied to the machine although the client files them under other categories.
     local system = Set([[
         enablemousespeed exclusivewindowmode gamepadbackend gamepadenable
-        gamepadsingleactiveid giquality groundeffectanimation gxfullscreenresolution
+        giquality groundeffectanimation gxfullscreenresolution
         gxmaximize gxwindowedresolution mouseacceleration mousespeed pbrliquiddetail
         preloadplayermodels raidgiquality raidgroundeffectanimation raidpbrliquiddetail
         rawmouseenable usehighresolutionuitextures usehighrestextures voiceprovider
@@ -1185,8 +1185,13 @@ do
         return nil
     end
 
+    -- Older clients (Wrath Classic) only have the C_Console version.
+    local function CommandLister()
+        return _G.ConsoleGetAllCommands or (C_Console and C_Console.GetAllCommands)
+    end
+
     local function CanListCVars()
-        return type(_G.ConsoleGetAllCommands) == "function"
+        return type(CommandLister()) == "function"
             and Enum ~= nil and Enum.ConsoleCategory ~= nil and Enum.ConsoleCommandType ~= nil
     end
 
@@ -1200,7 +1205,7 @@ do
         end
         if CanListCVars() then
             local extra = {}
-            for _, info in ipairs(_G.ConsoleGetAllCommands()) do
+            for _, info in ipairs(CommandLister()()) do
                 local name = info.command
                 if info.commandType == Enum.ConsoleCommandType.Cvar and type(name) == "string"
                     and not catalog[name:lower()] then
@@ -1290,22 +1295,51 @@ do
         return value, nil, nil, r[3]
     end
 
+    -- Writing one of these can make the client change other graphics CVars.
+    local function IsPreset(name)
+        name = name:lower()
+        return name:find("^graphics") ~= nil or name:find("^raidgraphics") ~= nil
+    end
+
+    -- The overall presets, which set the individual graphics levels.
+    local function IsMasterPreset(name)
+        name = name:lower()
+        return name == "graphicsquality" or name == "raidgraphicsquality"
+    end
+
+    -- Returns nil when the write took effect, else what went wrong.
+    local function Write(name, value)
+        local _, set = APIs()
+        local ok, result = pcall(set, name, value)
+        if not ok then return tostring(result) end
+        local actual, reason = Read(name)
+        if result == false or actual ~= value then
+            return reason or L["CVar value was not accepted"]
+        end
+    end
+
     -- kinds: see GetCVarKinds, gameplay/UI only when omitted. also: CVar entries
     -- (an import about to happen) whose current values are included even when at
-    -- their default, so that a backup can put them back.
+    -- their default, so that a backup can put them back. If those entries have a
+    -- graphics preset, every system value is included: it may change any of them.
     function MySlot:GetCVars(kinds, also)
         if not self:IsCVarSupported() then
             self:Print(L["CVar API unavailable"])
             return nil
         end
         kinds = kinds or { ui = true }
-        local required = {}
+        local required, hasPreset = {}, false
         for _, entry in ipairs(also or {}) do
-            if type(entry.name) == "string" then required[entry.name:lower()] = true end
+            if type(entry.name) == "string" then
+                required[entry.name:lower()] = true
+                hasPreset = hasPreset or IsPreset(entry.name)
+            end
         end
 
         local catalog, order = ListCVars()
         local entries = {}
+        local unread = 0
+        local notice, finishNotices = Notices(self)
         for i, name in ipairs(order) do
             local key = name:lower()
             local value, reason, failed, default
@@ -1316,23 +1350,36 @@ do
             if failed and mustKeep then
                 self:Print(L["Could not read CVar %s: %s"]:format(name, reason))
                 return nil -- A selected-category backup must not silently lose values.
+            elseif failed then
+                -- One broken CVar must not make exporting impossible, only be known.
+                unread = unread + 1
+                notice(L["Could not read CVar %s: %s"]:format(name, reason))
             end
             if i % 100 == 0 then MaybeYield() end
-            if value ~= nil and (mustKeep or value ~= default) then
+            if value ~= nil and (mustKeep or value ~= default
+                or (hasPreset and catalog[key].kind == "system")) then
                 local entry = _MySlot.CVar()
                 entry.name, entry.value = name, value
                 entries[#entries + 1] = entry
             end
         end
+        finishNotices()
+        if unread > 0 then
+            self:Print(L["%d CVars could not be read and are missing from this export."]:format(unread))
+        end
         return entries
     end
 
     -- Entries of a kind that is not selected are left out without a message.
+    -- Returns the applied, skipped and failed counts, then true if combat stopped it.
     function MySlot:ApplyCVars(entries, kinds)
+        if InCombatLockdown() then return 0, 0, 0, true end
         kinds = kinds or { ui = true }
         local applied, skipped, failed = 0, 0, 0
         local pending = {}
+        local hasMaster = false
         local changed = false
+        local stopped = false
         local notice, finishNotices = Notices(self)
         local catalog, order = ListCVars()
         for _, entry in ipairs(entries or {}) do
@@ -1355,40 +1402,71 @@ do
                 notice(L["Skipped CVar %s: %s"]:format(tostring(name or "?"), reason))
             elseif not unselected then
                 pending[canonical] = entry.value
+                hasMaster = hasMaster or IsMasterPreset(canonical)
+            end
+        end
+
+        local function Apply(name, value)
+            local current, reason = Read(name)
+            local _, set = APIs()
+            if type(set) ~= "function" then reason = L["CVar API unavailable"] end
+            if reason then
+                skipped = skipped + 1
+                notice(L["Skipped CVar %s: %s"]:format(name, reason))
+                return
+            end
+            local problem = current ~= value and Write(name, value)
+            if problem then
+                failed = failed + 1
+                notice(L["Could not apply CVar %s: %s"]:format(name, problem))
+            else
+                applied = applied + 1
+                changed = changed or current ~= value
+            end
+        end
+
+        local function PutBack(name, before)
+            local current, reason = Read(name)
+            if current == before then return end
+            local problem = reason or Write(name, before)
+            if problem then
+                failed = failed + 1
+                notice(L["Could not apply CVar %s: %s"]:format(name, problem))
+            end
+        end
+
+        -- An overall preset changes CVars the profile may not have, so write it
+        -- first and undo its side effects. The individual levels that are in the
+        -- profile are applied after that and keep theirs: the CVars behind a level
+        -- are what the level means. order has levels before the CVars behind them,
+        -- so undoing a level doesn't disturb those. There is no yield in here, so
+        -- combat can't start between a preset and undoing its side effects.
+        if hasMaster then
+            MaybeYield()
+            stopped = InCombatLockdown()
+            local original = {}
+            for _, name in ipairs(stopped and {} or order) do
+                if catalog[name:lower()].kind == "system" and not IsMasterPreset(name) then
+                    original[name] = Read(name)
+                end
+            end
+            for _, name in ipairs(stopped and {} or order) do
+                if IsMasterPreset(name) and pending[name] ~= nil then Apply(name, pending[name]) end
+            end
+            for _, name in ipairs(order) do
+                if original[name] ~= nil then PutBack(name, original[name]) end
             end
         end
 
         local processed = 0
-        for _, name in ipairs(order) do
+        for _, name in ipairs(stopped and {} or order) do
             local value = pending[name]
-            if value ~= nil then
+            if value ~= nil and not IsMasterPreset(name) then
                 processed = processed + 1
                 if processed % 50 == 0 then MaybeYield() end
-                local current, reason = Read(name)
-                local _, set = APIs()
-                if InCombatLockdown() then
-                    reason = L["Import is not allowed when you are in combat"]
-                elseif type(set) ~= "function" then
-                    reason = L["CVar API unavailable"]
-                end
-                if reason then
-                    skipped = skipped + 1
-                    notice(L["Skipped CVar %s: %s"]:format(name, reason))
-                elseif current == value then
-                    applied = applied + 1
-                else
-                    local ok, result = pcall(set, name, value)
-                    local actual, readReason = Read(name)
-                    if not ok or result == false or actual ~= value then
-                        failed = failed + 1
-                        local detail = not ok and tostring(result)
-                            or readReason or L["CVar value was not accepted"]
-                        notice(L["Could not apply CVar %s: %s"]:format(name, detail))
-                    else
-                        applied = applied + 1
-                        changed = true
-                    end
-                end
+                stopped = InCombatLockdown()
+                if stopped then break end
+                Apply(name, value)
             end
         end
         finishNotices()
@@ -1396,7 +1474,7 @@ do
         if changed then
             self:Print(L["Some CVars take effect after you /reload or restart the game."])
         end
-        return applied, skipped, failed
+        return applied, skipped, failed, stopped
     end
 end
 
@@ -2782,11 +2860,17 @@ function MySlot:RecoverData(msg, opt)
 
 
     local cvarKinds = self:GetCVarKinds(opt.actionOpt)
+    local stopped = false
     if cvarKinds and not IsEmptyTable(msg.cvar) then
-        self:ApplyCVars(msg.cvar, cvarKinds)
+        stopped = select(4, self:ApplyCVars(msg.cvar, cvarKinds))
     end
 
-    MySlot:Print(L["All slots were restored"])
+    if stopped then
+        MySlot:Print(L["Import stopped: you entered combat. Import again once out of combat."])
+    else
+        MySlot:Print(L["All slots were restored"])
+    end
+    -- The layout is already saved at this point, even when the CVars were stopped.
     MySlot:AnnounceCooldownManagerPending()
 end
 

@@ -318,9 +318,9 @@ T.describe("CVars", function()
         stub.in_combat = true
         local applied, skipped = MySlot:ApplyCVars(entries)
         T.assert.equal(0, applied)
-        T.assert.equal(2, skipped)
+        T.assert.equal(0, skipped)
+        T.assert.is_true((select(4, MySlot:ApplyCVars(entries))))
         T.assert.equal(0, #stub.cvar_writes)
-        T.assert.is_true(notices(stub, "combat"))
         stub.in_combat = false
         local set = C_CVar.SetCVar
         _G.C_CVar = {
@@ -331,10 +331,11 @@ T.describe("CVars", function()
                 return result
             end,
         }
-        applied, skipped = MySlot:ApplyCVars(entries)
-        T.assert.equal(1, applied)
-        T.assert.equal(1, skipped)
+        MySlot:RecoverData({ cvar = entries }, { actionOpt = options(false) })
         T.assert.equal(1, #stub.cvar_writes)
+        T.assert.is_true(notices(stub, "CVars: 1 applied, 0 skipped, 0 failed."))
+        T.assert.is_true(notices(stub, "Import stopped: you entered combat"))
+        T.assert.is_false(notices(stub, "All slots were restored"))
     end))
 
     T.it("disables unsupported APIs, accepts absent read-only metadata, and skips missing locked/secure", ci(function(stub)
@@ -557,6 +558,9 @@ T.describe("CVars", function()
             { "lastCharacterGuid", "Player-1-0001", "", "Game" },
             { "agentUID", "secret", "", "Game" },
             { "trackedQuests", "v11", "", "Game" },
+            { "autoQuestPopUps", "v11", "", "Game" },
+            { "eventReminders", "v11", "", "Game" },
+            { "majorFactionRenownMap", "v11", "", "Game" },
             { "timeMgrAlarmMessage", "call mom", "", "Game" },
             { "textLocale", "deDE", "enUS", "Game" },
             { "scriptErrors", "1", "0", "Game" },
@@ -566,6 +570,11 @@ T.describe("CVars", function()
             { "synchronizeConfig", "0", "1", "Default" },
             { "GxApi", "D3D11", "auto", "Graphics" },
             { "Sound_OutputDriverName", "Bob's AirPods", "", "Sound" },
+            { "Sound_OutputDriverIndex", "2", "0", "Sound" },
+            { "Sound_VoiceChatInputDriverIndex", "2", "0", "Sound" },
+            { "Sound_VoiceChatOutputDriverIndex", "2", "0", "Sound" },
+            { "GxMonitor", "2", "0", "Graphics" },
+            { "GamePadSingleActiveID", "2", "0", "Default" },
         }
         catalog(stub, rows)
         local both = { ui = true, system = true }
@@ -576,7 +585,27 @@ T.describe("CVars", function()
         T.assert.equal(0, applied)
         T.assert.equal(#rows, skipped)
         T.assert.equal(0, #stub.cvar_writes)
-        T.assert.is_true(notices(stub, "...and 2 more CVar messages"))
+        T.assert.is_true(notices(stub, "...and 10 more CVar messages"))
+    end))
+
+    T.it("lists CVars through C_Console on clients without the global", ci(function(stub)
+        catalog(stub, {
+            { "autoQuestWatch", "0", "1", "Game" },
+            { "autoQuestProgress", "0", "1", "Game" },
+            { "Sound_MasterVolume", "0.5", "1.0", "Sound" },
+        })
+        local before = _G.C_Console
+        _G.C_Console = { GetAllCommands = _G.ConsoleGetAllCommands }
+        _G.ConsoleGetAllCommands = nil
+        local ok, supported, entries = pcall(function()
+            return MySlot:IsSystemCVarSupported(), MySlot:GetCVars({ ui = true, system = true })
+        end)
+        _G.C_Console = before
+        T.assert.is_true(ok, supported)
+        T.assert.is_true(supported)
+        T.assert.same({ autoQuestWatch = "0", autoQuestProgress = "0", Sound_MasterVolume = "0.5" },
+            values_by_name(entries))
+        T.assert.is_false(MySlot:IsSystemCVarSupported())
     end))
 
     T.it("applies only the selected kinds, quality presets before individual settings", ci(function(stub)
@@ -620,6 +649,144 @@ T.describe("CVars", function()
         local backup = MySlot:Import(ui.MyslotExports.backups[1].value, {})
         MySlot:RecoverData(backup, { actionOpt = opt })
         T.assert.equal("1.0", stub.cvars.Sound_MasterVolume.value)
+    end))
+
+    -- A client where graphicsQuality sets the individual settings, and shadow
+    -- quality sets the CVar behind it.
+    local function preset_client(stub)
+        catalog(stub, {
+            { "graphicsQuality", "3", "5", "Default" },
+            { "graphicsShadowQuality", "1", "1", "Graphics" },
+            { "graphicsSSAO", "2", "2", "Graphics" },
+            { "shadowTextureSize", "1500", "1500", "Graphics" },
+            { "farclip", "1000", "1000", "Graphics" },
+        })
+        local set = C_CVar.SetCVar
+        _G.C_CVar = {
+            GetCVarInfo = C_CVar.GetCVarInfo,
+            SetCVar = function(name, value)
+                local result = set(name, value)
+                local cvars = stub.cvars
+                if name == "graphicsQuality" then
+                    cvars.graphicsShadowQuality.value = value
+                    cvars.graphicsSSAO.value = value
+                    cvars.farclip.value = value .. "000"
+                    cvars.shadowTextureSize.value = value .. "024"
+                elseif name == "graphicsShadowQuality" and result then
+                    cvars.shadowTextureSize.value = value .. "024"
+                end
+                return result
+            end,
+        }
+        return function()
+            local out = {}
+            for name, cvar in pairs(stub.cvars) do out[name] = cvar.value end
+            return out
+        end
+    end
+
+    T.it("keeps CVars a quality preset changes, on import and on restoring the backup", ci(function(stub)
+        local values = preset_client(stub)
+        local before = values()
+        local opt = options(true)
+        opt.ignoreSystemCVars = false
+        stub.cvars.graphicsQuality.value = "7"
+        stub.cvars.farclip.value = "5000"
+        local text = MySlot:Export(opt)
+        T.assert.same({ graphicsQuality = "7", farclip = "5000" },
+            values_by_name(MySlot:Import(text, {}).cvar))
+        stub.cvars.graphicsQuality.value = "3"
+        stub.cvars.farclip.value = "1000"
+
+        local ui = gui()
+        ui.harnessEdit:SetText(text)
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        ui.menu:Find(MySlot.L["CVars (graphics, sound, hardware)"]):Click()
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.same({ graphicsQuality = "7", farclip = "5000", graphicsShadowQuality = "1",
+            graphicsSSAO = "2", shadowTextureSize = "1500" }, values())
+
+        local backup = MySlot:Import(ui.MyslotExports.backups[1].value, {})
+        T.assert.same(before, values_by_name(backup.cvar))
+        -- As if the import could not put these back.
+        stub.cvars.graphicsSSAO.value = "7"
+        stub.cvars.shadowTextureSize.value = "7024"
+        MySlot:RecoverData(backup, { actionOpt = opt })
+        T.assert.same(before, values())
+    end))
+
+    T.it("lets an imported graphics level set the CVars behind it", ci(function(stub)
+        local values = preset_client(stub)
+        local entries = { { name = "graphicsShadowQuality", value = "7" } }
+        MySlot:ApplyCVars(entries, { system = true })
+        T.assert.equal("7024", stub.cvars.shadowTextureSize.value)
+
+        stub.cvars.graphicsShadowQuality.value = "1"
+        stub.cvars.shadowTextureSize.value = "1500"
+        entries[2] = { name = "graphicsQuality", value = "7" }
+        MySlot:ApplyCVars(entries, { system = true })
+        T.assert.same({ graphicsQuality = "7", graphicsShadowQuality = "7", shadowTextureSize = "7024",
+            graphicsSSAO = "2", farclip = "1000" }, values())
+    end))
+
+    T.it("returns a CVar to its old value when a preset changed it and the profile's is rejected", ci(function(stub)
+        local values = preset_client(stub)
+        stub.cvars.graphicsShadowQuality.value = "2"
+        stub.cvars.shadowTextureSize.value = "2024"
+        local set = C_CVar.SetCVar
+        _G.C_CVar = {
+            GetCVarInfo = C_CVar.GetCVarInfo,
+            SetCVar = function(name, value)
+                if value == "bad" then return false end
+                return set(name, value)
+            end,
+        }
+        local applied, skipped, failed, stopped = MySlot:ApplyCVars({
+            { name = "farclip", value = "bad" },
+            { name = "graphicsShadowQuality", value = "bad" },
+            { name = "graphicsQuality", value = "7" },
+        }, { system = true })
+        T.assert.same({ 1, 0, 2, false }, { applied, skipped, failed, stopped })
+        T.assert.same({ graphicsQuality = "7", graphicsShadowQuality = "2", graphicsSSAO = "2",
+            shadowTextureSize = "2024", farclip = "1000" }, values())
+    end))
+
+    T.it("stops applying CVars for good when combat starts during a yield", ci(function(stub)
+        local rows, entries = {}, {}
+        for i = 1, 120 do
+            rows[i] = { ("cameraTest%03d"):format(i), "0", "0", "Game" }
+            entries[i] = { name = rows[i][1], value = "1" }
+        end
+        catalog(stub, rows)
+        local import = coroutine.create(function()
+            MySlot:RecoverData({ cvar = entries }, { actionOpt = options(false) })
+        end)
+        while #stub.cvar_writes == 0 do assert(coroutine.resume(import)) end
+        T.assert.equal("suspended", coroutine.status(import))
+        local written = #stub.cvar_writes
+        stub.in_combat = true
+        assert(coroutine.resume(import))
+        T.assert.equal("dead", coroutine.status(import))
+        T.assert.equal(written, #stub.cvar_writes)
+        T.assert.is_true(notices(stub, "Import stopped: you entered combat"))
+        T.assert.is_false(notices(stub, "All slots were restored"))
+    end))
+
+    T.it("reports unreadable CVars but still exports, unless the import needs them", ci(function(stub)
+        local rows = { { "cameraDistanceMaxZoomFactor", "2.6", "1.9", "Game" } }
+        for i = 1, 12 do rows[#rows + 1] = { "cameraTest" .. i, "1", "0", "Game" } end
+        catalog(stub, rows)
+        for i = 1, 12 do stub.cvars["cameraTest" .. i].read_error = "broken" end
+        local opt = options(false)
+        local msg = MySlot:Import(MySlot:Export(opt), {})
+        T.assert.same({ cameraDistanceMaxZoomFactor = "2.6" }, values_by_name(msg.cvar))
+        T.assert.is_true(notices(stub, "Could not read CVar cameraTest1: "))
+        T.assert.is_true(notices(stub, "...and 2 more CVar messages"))
+        T.assert.is_true(notices(stub, "12 CVars could not be read"))
+
+        opt.backupCVars = { { name = "cameraTest1", value = "1" } }
+        T.assert.equal(nil, MySlot:Export(opt))
     end))
 
     T.it("round-trips a real CVar and always restores its original value", function()
