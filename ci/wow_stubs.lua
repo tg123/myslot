@@ -181,6 +181,11 @@ end
 
 -- Pseudo-categories used by the settings UI to represent "Not Displayed".
 Enum = Enum or {}
+Enum.ConsoleCategory = {
+    Debug = 0, Graphics = 1, Console = 2, Combat = 3, Game = 4, Default = 5,
+    Net = 6, Sound = 7, Gm = 8, Reveal = 9, None = 10,
+}
+Enum.ConsoleCommandType = { Cvar = 0, Command = 1, Macro = 2, Script = 3 }
 Enum.CooldownViewerCategory = {
     Essential = 0,
     Utility = 1,
