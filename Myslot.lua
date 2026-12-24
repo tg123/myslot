@@ -1126,10 +1126,11 @@ do
     -- so keep out identity, progress, per-character state, client language,
     -- debugging, and anything that picks a device or renderer by name or index.
     local blocked = Set([[
-        activecufprofile autofilledmulticastslots autoquestpopups checkaddonversion currentgamemode
-        disableuseraddonsbydefault enableassettracking enableconnecttophotosharing
+        activecufprofile assistedcombathighlightrpe autofilledmulticastslots autoquestpopups
+        checkaddonversion currentgamemode disableuseraddonsbydefault displayedraffriendinfo
+        enableassettracking enableconnecttophotosharing
         enablequestcachelogging eventreminders eventschedulerlastupdate excludedcensorsources
-        launchagent majorfactionrenownmap maxlevelspecsused notifiedofnewmail overridearchive questlogopen
+        heardchoicesfx launchagent majorfactionrenownmap maxlevelspecsused notifiedofnewmail overridearchive questlogopen
         sortdiskreads streamstatusmessage talentframeshown talentpointsspent
         validateframexml combatloguniquefilename combatlogretentiontime
         allowsoftwarerenderer allowsoftwarerendererdx12 driverversioncheck
@@ -1138,13 +1139,13 @@ do
     ]])
     local blockedPatterns = {
         "^account", "^acknowledged", "^actioned", "^addon", "^character", "^closed",
-        "^clubfinder", "^ej", "^endeavor", "^engine", "^hardtracked", "^hasclicked",
+        "^clubfinder", "^currencytokens", "^ej", "^endeavor", "^engine", "^hardtracked", "^hasclicked",
         "^hasdeclined", "^hasselected", "^highest", "^imagesharing", "^last", "^latest",
-        "^lfd", "^lfglist", "^lfgselected", "^num", "^performed", "^perksactivities",
-        "^pvplocklist", "^pvpselected", "^seen", "^smoothunitphasing", "^timemgralarm",
+        "^lfd", "^lfglist", "^lfgselected", "^lfguild", "^num", "^performed", "^perksactivities",
+        "^pvplocklist", "^pvpselected", "^seen", "^showtokenframe", "^smoothunitphasing", "^timemgralarm",
         "^tracked", "^unlocked", "^gxmt", "^gxcompat", "^videooptionsversion",
         "camerasaved", "collapsed", "debug", "driverindex", "drivername", "fraudwarning", "guid$",
-        "infoshown$", "alreadyshown$", "exampleshown$", "locale$", "luaerror",
+        "infoshown", "alreadyshown$", "confirmationshown$", "exampleshown$", "locale$", "luaerror",
         "needsturnstrafe", "scripterror", "survey", "tutorial", "uid$", "version$",
     }
 

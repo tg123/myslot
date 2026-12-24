@@ -562,6 +562,14 @@ T.describe("CVars", function()
             { "eventReminders", "v11", "", "Game" },
             { "majorFactionRenownMap", "v11", "", "Game" },
             { "timeMgrAlarmMessage", "call mom", "", "Game" },
+            { "lfGuildComment", "Bob, resto druid, EU evenings", "", "Game" },
+            { "currencyTokensBackpack1", "12", "0", "Game" },
+            { "showTokenFrame", "1", "0", "Game" },
+            { "assistedCombatHighlightRPE", "1", "0", "Game" },
+            { "displayedRAFFriendInfo", "1", "0", "Game" },
+            { "heardChoiceSFX", "1", "0", "Game" },
+            { "pendingInviteInfoShown_WowLabs", "1", "0", "Game" },
+            { "housingDecorDyeCopyConfirmationShown", "1", "0", "Game" },
             { "textLocale", "deDE", "enUS", "Game" },
             { "scriptErrors", "1", "0", "Game" },
             { "addonCombatRestrictionsForced", "1", "0", "Game" },
@@ -585,7 +593,7 @@ T.describe("CVars", function()
         T.assert.equal(0, applied)
         T.assert.equal(#rows, skipped)
         T.assert.equal(0, #stub.cvar_writes)
-        T.assert.is_true(notices(stub, "...and 10 more CVar messages"))
+        T.assert.is_true(notices(stub, "...and 18 more CVar messages"))
     end))
 
     T.it("lists CVars through C_Console on clients without the global", ci(function(stub)
