@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
+  "library": ["libs/", "protobuf/"],
+  "ignore": ["ci/"],
+  "globals": {
+    "read": ["C_Console", "SMART_NAV_INPUT_DIRECTION"]
+  }
+}

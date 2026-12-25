@@ -23,3 +23,24 @@ jobs:
 
       - name: Run luacheck
         run: luacheck .
+
+  wowlua-ls:
+    runs-on: ubuntu-latest
+
+    env:
+      # Releases are frequent and can add checks, so pin one. The checksum is
+      # in the release's checksums.txt.
+      WOWLUA_LS_VERSION: v1.1.1
+      WOWLUA_LS_SHA256: 791ff790e08c0f873b3686ccfc34b26a1b6f6e9a39ec5898d4e4bd0696080fef
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install wowlua-ls
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wowlua_ls" "https://github.com/TradeSkillMaster/wowlua-ls/releases/download/$WOWLUA_LS_VERSION/wowlua_ls-x86_64-unknown-linux-gnu"
+          echo "$WOWLUA_LS_SHA256  $RUNNER_TEMP/wowlua_ls" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/wowlua_ls"
+
+      - name: Run wowlua-ls
+        run: '"$RUNNER_TEMP/wowlua_ls" check .'

@@ -290,6 +290,7 @@ function MySlot:GetActionInfo(slotId)
         -- Import can fall back to matching by name when the id doesn't exist
         -- (e.g. importing someone else's export). https://github.com/tg123/myslot/issues/110
         if C_TransmogOutfitInfo and C_TransmogOutfitInfo.GetOutfitInfo then
+            ---@cast index number
             local outfitInfo = C_TransmogOutfitInfo.GetOutfitInfo(index)
             if outfitInfo then
                 strindexOverride = outfitInfo.name
@@ -2692,10 +2693,7 @@ function MySlot:RecoverData(msg, opt)
                             MySlot:Print(L["Ignore missing item [id=%s]"]:format(index)) -- TODO add item link
                         end
                     elseif slotType == MYSLOT_SUMMONPET and strindex and strindex ~= curIndex then
-                        C_PetJournal.PickupPet(strindex, false)
-                        if not GetCursorInfo() then
-                            C_PetJournal.PickupPet(strindex, true)
-                        end
+                        C_PetJournal.PickupPet(strindex)
                         if not GetCursorInfo() then
                             MySlot:Print(L["Ignore unattained pet [id=%s]"]:format(strindex))
                         end
