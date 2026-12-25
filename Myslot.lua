@@ -2391,7 +2391,9 @@ end
 
 local function PickupPetCommandFromSpellBook(token)
     local label = _G[token]
-    if not label or not (C_SpellBook and C_SpellBook.HasPetSpells and Enum and Enum.SpellBookSpellBank) then
+    -- Classic has HasPetSpells but not the item functions.
+    if not label or not (C_SpellBook and C_SpellBook.HasPetSpells and C_SpellBook.GetSpellBookItemInfo
+        and C_SpellBook.PickupSpellBookItem and Enum and Enum.SpellBookSpellBank) then
         return
     end
     local bank = Enum.SpellBookSpellBank.Pet
