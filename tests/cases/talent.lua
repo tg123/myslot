@@ -603,7 +603,7 @@ T.describe("Apply talents (issue #129)", function()
             fake.canCreate = false
             local done
             start(function(ok, err) done = { ok = ok, err = err } end)
-            T.assert.same({ ok = false, err = "Too many saved talent loadouts, delete one first" }, done)
+            T.assert.same({ ok = false, err = "Too many saved talent loadouts. Delete one first." }, done)
             T.assert.equal(nil, fake.imported)
         end)
     end)

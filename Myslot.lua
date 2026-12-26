@@ -298,7 +298,7 @@ function MySlot:GetActionInfo(slotId)
         end
     elseif not MySlot.SLOT_TYPE[slotType] then
         if slotType then
-            self:Print(L["[WARN] Ignore unsupported Slot Type [ %s ] , contact %s please"]:format(slotType, MYSLOT_AUTHOR))
+            self:Print(L["[WARN] Skipped an unsupported slot type [ %s ]. Please contact %s"]:format(slotType, MYSLOT_AUTHOR))
         end
         return nil
     elseif slotType == "macro" and subType then
@@ -368,7 +368,7 @@ local function KeyToByte(key, command)
 
     local modCode, modMask = MySlot:EncodeModKey(mod)
     if not modCode then
-        MySlot:Print(L["[WARN] Ignore unsupported Key Binding [ %s ] , contact %s please"]:format(mod, MYSLOT_AUTHOR))
+        MySlot:Print(L["[WARN] Skipped an unsupported key binding [ %s ]. Please contact %s"]:format(mod, MYSLOT_AUTHOR))
         return nil
     end
 
@@ -924,7 +924,7 @@ local function DecodeTalentString(str)
     if specID ~= CurrentSpecID() then
         local specName = GetSpecializationInfoByID and select(2, GetSpecializationInfoByID(specID))
         if specName then
-            return nil, nil, L["These talents are for %s, switch to that specialization first"]:format(specName), "spec"
+            return nil, nil, L["These talents are for %s. Switch to that specialization first."]:format(specName), "spec"
         end
         return nil, nil, LOADOUT_ERROR_WRONG_SPEC, "spec"
     end
@@ -981,7 +981,7 @@ function MySlot:DeleteTalentLoadouts(onDone)
         return false, L["Talent loadouts are not supported by this game version"]
     end
     if InCombatLockdown() then
-        return false, L["Talents cannot be changed in combat"]
+        return false, L["You can't change talents while in combat"]
     end
     if pendingTalentApply or pendingTalentDelete then
         return false, L["Talents are already being applied"]
@@ -1004,7 +1004,7 @@ local function ImportPendingTalentLoadout(pending)
     end
 
     if C_ClassTalents.CanCreateNewConfig and not C_ClassTalents.CanCreateNewConfig() then
-        FinishTalentApply(false, L["Too many saved talent loadouts, delete one first"])
+        FinishTalentApply(false, L["Too many saved talent loadouts. Delete one first."])
         return
     end
 
@@ -1048,7 +1048,7 @@ function MySlot:ApplyTalentString(str, onDone)
     end
 
     if InCombatLockdown() then
-        return false, L["Talents cannot be changed in combat"]
+        return false, L["You can't change talents while in combat"]
     end
 
     if pendingTalentApply or pendingTalentDelete then
@@ -2038,7 +2038,7 @@ do
     function MySlot:AnnounceChatPending(quiet)
         if not reloadPending then return end
         reloadPending = false
-        self:Print(L["Chat window changes take effect after you /reload. Changing chat windows before that may undo them."])
+        self:Print(L["Chat window changes take effect after you /reload. Changing chat windows before then may undo them."])
         if not quiet and self.ShowPopup then
             self:ShowPopup("MYSLOT_RELOAD_CHAT")
         end
@@ -2050,7 +2050,7 @@ function MySlot:Export(opt)
     -- Exporting picks up and puts back macro slots (GetSlotInfo), which is
     -- protected while in combat.
     if InCombatLockdown() then
-        self:Print(L["Export is not allowed when you are in combat"])
+        self:Print(L["You can't export while in combat"])
         return nil
     end
 
@@ -2107,7 +2107,7 @@ function MySlot:Export(opt)
             -- Combat can start during the yield; later macro slots would
             -- reach the protected PickupAction/PlaceAction in GetActionInfo.
             if InCombatLockdown() then
-                self:Print(L["Export is not allowed when you are in combat"])
+                self:Print(L["You can't export while in combat"])
                 return nil
             end
         end
@@ -2262,23 +2262,23 @@ end
 
 function MySlot:Import(text, opt)
     if InCombatLockdown() then
-        MySlot:Print(L["Import is not allowed when you are in combat"])
+        MySlot:Print(L["You can't import while in combat"])
         return
     end
 
     local s, crcOk = DecodeImportText(text)
 
     if not s then
-        MySlot:Print(L["Bad importing text [TEXT]"])
+        MySlot:Print(L["Invalid import text [TEXT]"])
         return
     end
 
     local force = opt.force
 
     if not crcOk then
-        MySlot:Print(L["Bad importing text [CRC32]"])
+        MySlot:Print(L["Invalid import text [CRC32]"])
         if force then
-            MySlot:Print(L["Skip bad CRC32"] .. " " .. L["Try force importing"])
+            MySlot:Print(L["Ignoring the CRC32 mismatch and importing anyway"])
         else
             return
         end
@@ -2429,7 +2429,7 @@ function MySlot:FindOrCreateMacro(macroInfo, localMacro)
             end
         end
 
-        self:Print(L["Macro %s was ignored, check if there is enough space to create"]:format(name))
+        self:Print(L["Skipped macro %s. Check that you have a free macro slot."]:format(name))
         return nil
     end
 end
@@ -3073,7 +3073,7 @@ function MySlot:RecoverData(msg, opt)
     local function StoppedByCombat()
         if InCombatLockdown() then
             MySlot:Print(L["Import stopped: you entered combat. Import again once out of combat."])
-            -- Windows closed by CLEAR before Import still need the reload.
+            -- Windows closed by CLEAR before import still need the reload.
             MySlot:AnnounceChatPending()
             return true
         end
@@ -3181,7 +3181,7 @@ function MySlot:RecoverData(msg, opt)
                 end
             end
         else
-            MySlot:Print(L["Ignore unknown macro [id=%s]"]:format(macroId))
+            MySlot:Print(L["Skipped an unknown macro [id=%s]"]:format(macroId))
         end
 
         macroProcessed = macroProcessed + 1
@@ -3238,7 +3238,7 @@ function MySlot:RecoverData(msg, opt)
                         end
 
                         if not GetCursorInfo() then
-                            MySlot:Print(L["Ignore unlearned skill [id=%s], %s"]:format(index, GetSpellLink(index) or ""))
+                            MySlot:Print(L["Skipped an unlearned spell [id=%s] %s"]:format(index, GetSpellLink(index) or ""))
                         end
                     elseif slotType == MYSLOT_FLYOUT then
                         local flyout = flyouts[index]
@@ -3251,25 +3251,25 @@ function MySlot:RecoverData(msg, opt)
                             -- unknown id (TBC) for a flyout learned only on retail;
                             -- guard it so this stays a friendly skip, not a hard error.
                             local ok, fname = pcall(GetFlyoutInfo, index)
-                            MySlot:Print(L["Ignore unlearned skill [flyoutid=%s], %s"]:format(index, (ok and fname) or ""))
+                            MySlot:Print(L["Skipped an unlearned spell [flyoutid=%s] %s"]:format(index, (ok and fname) or ""))
                         end
 
                     elseif slotType == MYSLOT_COMPANION then
                         PickupSpell(index)
 
                         if not GetCursorInfo() then
-                            MySlot:Print(L["Ignore unattained companion [id=%s], %s"]:format(index, GetSpellLink(index) or ""))
+                            MySlot:Print(L["Skipped a companion you don't have [id=%s] %s"]:format(index, GetSpellLink(index) or ""))
                         end
                     elseif slotType == MYSLOT_ITEM then
                         PickupItem(index)
 
                         if not GetCursorInfo() then
-                            MySlot:Print(L["Ignore missing item [id=%s]"]:format(index)) -- TODO add item link
+                            MySlot:Print(L["Skipped a missing item [id=%s]"]:format(index)) -- TODO add item link
                         end
                     elseif slotType == MYSLOT_SUMMONPET and strindex and strindex ~= curIndex then
                         C_PetJournal.PickupPet(strindex)
                         if not GetCursorInfo() then
-                            MySlot:Print(L["Ignore unattained pet [id=%s]"]:format(strindex))
+                            MySlot:Print(L["Skipped a pet you don't have [id=%s]"]:format(strindex))
                         end
                     elseif slotType == MYSLOT_SUMMONMOUNT then
                         if index == 0x0FFFFFFF then
@@ -3287,7 +3287,7 @@ function MySlot:RecoverData(msg, opt)
                             end
                             if not GetCursorInfo() then
                                 C_MountJournal.Pickup(0)
-                                MySlot:Print(L["Use random mount instead of an unattained mount"])
+                                MySlot:Print(L["Used a random mount in place of one you don't have"])
                             end
                         end
                     elseif slotType == MYSLOT_EMPTY then
@@ -3309,7 +3309,7 @@ function MySlot:RecoverData(msg, opt)
                             end
 
                             if not GetCursorInfo() then
-                                MySlot:Print(L["Ignore unknown outfit [id=%s, name=%s]"]:format(index, strindex or ""))
+                                MySlot:Print(L["Skipped an unknown outfit [id=%s, name=%s]"]:format(index, strindex or ""))
                             end
                         end
                     end
@@ -3320,7 +3320,7 @@ function MySlot:RecoverData(msg, opt)
                     ClearCursor()
                 end
             end) then
-            MySlot:Print(L["[WARN] Ignore slot due to an unknown error DEBUG INFO = [S=%s T=%s I=%s] Please send Importing Text and DEBUG INFO to %s"]:format(slotId, slotType, index, MYSLOT_AUTHOR))
+            MySlot:Print(L["[WARN] Skipped a slot because of an unknown error. DEBUG INFO = [S=%s T=%s I=%s]. Please send the import text and DEBUG INFO to %s"]:format(slotId, slotType, index, MYSLOT_AUTHOR))
         end
 
         slotProcessed = slotProcessed + 1
@@ -3459,7 +3459,7 @@ end
 function MySlot:Clear(what, opt)
     -- Same as importing: these are protected while in combat.
     if (what == "ACTION" or what == "MACRO" or what == "BINDING") and InCombatLockdown() then
-        self:Print(L["Clear is not allowed when you are in combat"])
+        self:Print(L["You can't clear while in combat"])
         return
     end
 

@@ -131,13 +131,13 @@ Importing merges with your windows:
 - your other windows are kept
 - chat colors apply to all windows
 
-To replace your windows instead, also check **Chat Windows** under **CLEAR before Import**
-(turn on **Allow CLEAR before Import** in the Myslot options panel first).
+To replace your windows instead, also check **Chat Windows** under **CLEAR before import**
+(turn on **Allow CLEAR before import** in the Myslot options panel first).
 `/myslot clear chat` does the same cleanup on its own. It closes every window except the main window, the combat log
 and the voice window, and moves what they showed to the main window. Chat colors are not reset.
 
 Your chat setup is part of the automatic pre-import backup when the import changes it. To go back to it, load the
-backup, uncheck **Chat Windows** under **IGNORE** and check it under **CLEAR before Import**.
+backup, uncheck **Chat Windows** under **IGNORE** and check it under **CLEAR before import**.
 A failed chat backup stops the import even when **Force Import** is enabled.
 
 Never included: custom channels and community channels, not even their names. Your own stay in the windows they are in.
