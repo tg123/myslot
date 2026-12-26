@@ -168,7 +168,7 @@ $ luacheck .
 $ wowlua_ls check .
 ```
 
-  A WoW global that wowlua-ls doesn't know yet goes into `globals.read` in `.wowluarc.json`.
+  CI runs wowlua-ls on the packaged ZIP. Warnings fail pull requests, but don't block a release. A WoW global that wowlua-ls doesn't know yet goes into `globals.read` in `.wowluarc.json`.
 
 - Run the tests in game — a git checkout loads the test suite (it is stripped from CurseForge/Wago packages), then type:
 

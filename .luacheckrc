@@ -4,7 +4,8 @@ unused_args = false
 trailing_whitespace = false
 max_line_length = false
 
--- Undefined globals are wowlua-ls's job, it knows the WoW API (.wowluarc.json).
+-- Undefined globals are wowlua-ls's job, it knows the WoW API. It checks the
+-- packaged addon (.github/workflows/bigwig.yml), so not tests.
 -- Writes stay checked here: wowlua-ls doesn't report overwriting Blizzard's
 -- globals, which causes taint.
 ignore = { "113" }

@@ -148,7 +148,6 @@ end
 
 local function err_handler(e)
     if type(e) == "table" and e._skip == SKIP_MARKER then return e end
-    ---@diagnostic disable-next-line: undefined-global
     return tostring(e) .. "\n" .. (debug and debug.traceback("", 2) or "")
 end
 

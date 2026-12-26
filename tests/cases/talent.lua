@@ -144,7 +144,7 @@ local function install()
     saved.Enum_TraitConfigType = Enum.TraitConfigType
 
     for name, text in pairs(LOADOUT_ERRORS) do _G[name] = text end
-    Enum.TraitConfigType = { Invalid = 0, Combat = 1, Profession = 2, Generic = 3, CamelotCombat = 4 }
+    Enum.TraitConfigType = { Invalid = 0, Combat = 1, Profession = 2, Generic = 3 }
 
     local function touch(what)
         return function() fake.touched[#fake.touched + 1] = what end

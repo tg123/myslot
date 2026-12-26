@@ -228,8 +228,8 @@ T.describe("CVars", function()
         seed(stub, "autoSelfCast", "1")
         seed(stub, "statusTextDisplay", "BOTH")
         local getCVars = MySlot.GetCVars
-        MySlot.GetCVars = function(self, ...)
-            local entries = getCVars(self, ...)
+        MySlot.GetCVars = function(self)
+            local entries = getCVars(self)
             for _, entry in ipairs(entries) do
                 if entry.name == "autoSelfCast" then
                     entry.value = nil
@@ -611,7 +611,6 @@ T.describe("CVars", function()
         _G.C_Console = before
         T.assert.is_true(ok, supported)
         T.assert.is_true(supported)
-        ---@cast entries table
         T.assert.same({ autoQuestWatch = "0", autoQuestProgress = "0", Sound_MasterVolume = "0.5" },
             values_by_name(entries))
         T.assert.is_false(MySlot:IsSystemCVarSupported())
