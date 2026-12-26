@@ -237,6 +237,18 @@ T.describe("Pet action bar restore (issue #71)", function()
         T.assert.equal(2649, at(bar, 2))
     end)
 
+    -- Classic's C_SpellBook has HasPetSpells but no item functions.
+    T.it("leaves missing commands alone when C_SpellBook has no item functions", function()
+        local msg = export_pet({ [2] = { token = "PET_ACTION_FOLLOW" }, [3] = { spell = 2649 } })
+        local bar = {}
+        with_pet_api(bar, { PET_ACTION_FOLLOW = true, [2649] = true }, function()
+            _G.C_SpellBook = { HasPetSpells = _G.C_SpellBook.HasPetSpells }
+            MySlot:RecoverData(msg, recover_opt())
+        end)
+        T.assert.equal(nil, at(bar, 2))
+        T.assert.equal(2649, at(bar, 3), "slots after the missing command were not restored")
+    end)
+
     T.it("parks an action displaced by a spellbook pick into a free slot", function()
         local msg = export_pet({ [1] = { spell = 2649 } })
         local bar = { [1] = { token = "PET_MODE_PASSIVE" } }
