@@ -15,6 +15,9 @@ local t = {
    {7},
    {38},
    {46},
+   {53},
+   {59},
+   {75},
    ["Bind"]={6},
    ["Slot"]={4},
    ["Macro"]={5},
@@ -22,6 +25,9 @@ local t = {
    ["Key"]={7},
    ["ClickBinding"]={38},
    ["CVar"]={46},
+   ["Chat"]={53},
+   ["ChatWindow"]={59},
+   ["ChatColor"]={75},
 },
 -- Table: {3}
 {
@@ -63,6 +69,7 @@ local t = {
    {18},
    {40},
    {48},
+   {52},
    {19},
    {20},
    ["ver"]={19},
@@ -74,6 +81,7 @@ local t = {
    ["cooldownManager"]={18},
    ["clickBinding"]={40},
    ["cvar"]={48},
+   ["chat"]={52},
 },
 -- Table: {9}
 {
@@ -440,6 +448,261 @@ local t = {
    [".type"]="field",
    ["rule"]="optional",
    ["tag"]=3,
+},
+-- Table: {52}
+{
+   ["ftype"]="Chat",
+   ["name"]="chat",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=8,
+},
+-- Table: {53}
+{
+   ["fields"]={54},
+   ["name"]="Chat",
+   [".type"]="message",
+},
+-- Table: {54}
+{
+   {55},
+   {56},
+   {57},
+   {58},
+   ["messageGroup"]={55},
+   ["window"]={56},
+   ["color"]={57},
+   ["channel"]={58},
+},
+-- Table: {55}
+{
+   ["ftype"]="string",
+   ["name"]="messageGroup",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=1,
+},
+-- Table: {56}
+{
+   ["ftype"]="ChatWindow",
+   ["name"]="window",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=2,
+},
+-- Table: {57}
+{
+   ["ftype"]="ChatColor",
+   ["name"]="color",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=3,
+},
+-- Table: {58}
+{
+   ["ftype"]="uint32",
+   ["name"]="channel",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=4,
+},
+-- Table: {59}
+{
+   ["fields"]={60},
+   ["name"]="ChatWindow",
+   [".type"]="message",
+},
+-- Table: {60}
+{
+   {61},
+   {62},
+   {63},
+   {64},
+   {65},
+   {66},
+   {67},
+   {68},
+   {69},
+   {70},
+   {71},
+   {72},
+   {73},
+   {74},
+   ["id"]={61},
+   ["name"]={62},
+   ["fontSize"]={63},
+   ["color"]={64},
+   ["alpha"]={65},
+   ["docked"]={66},
+   ["flags"]={67},
+   ["point"]={68},
+   ["x"]={69},
+   ["y"]={70},
+   ["width"]={71},
+   ["height"]={72},
+   ["message"]={73},
+   ["channel"]={74},
+},
+-- Table: {61}
+{
+   ["ftype"]="uint32",
+   ["name"]="id",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=1,
+},
+-- Table: {62}
+{
+   ["ftype"]="string",
+   ["name"]="name",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=2,
+},
+-- Table: {63}
+{
+   ["ftype"]="uint32",
+   ["name"]="fontSize",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=3,
+},
+-- Table: {64}
+{
+   ["ftype"]="uint32",
+   ["name"]="color",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=4,
+},
+-- Table: {65}
+{
+   ["ftype"]="uint32",
+   ["name"]="alpha",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=5,
+},
+-- Table: {66}
+{
+   ["ftype"]="uint32",
+   ["name"]="docked",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=6,
+},
+-- Table: {67}
+{
+   ["ftype"]="uint32",
+   ["name"]="flags",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=7,
+},
+-- Table: {68}
+{
+   ["ftype"]="string",
+   ["name"]="point",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=8,
+},
+-- Table: {69}
+{
+   ["ftype"]="uint32",
+   ["name"]="x",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=9,
+},
+-- Table: {70}
+{
+   ["ftype"]="uint32",
+   ["name"]="y",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=10,
+},
+-- Table: {71}
+{
+   ["ftype"]="uint32",
+   ["name"]="width",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=11,
+},
+-- Table: {72}
+{
+   ["ftype"]="uint32",
+   ["name"]="height",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=12,
+},
+-- Table: {73}
+{
+   ["ftype"]="uint32",
+   ["name"]="message",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=13,
+},
+-- Table: {74}
+{
+   ["ftype"]="uint32",
+   ["name"]="channel",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=14,
+},
+-- Table: {75}
+{
+   ["fields"]={76},
+   ["name"]="ChatColor",
+   [".type"]="message",
+},
+-- Table: {76}
+{
+   {77},
+   {78},
+   {79},
+   {80},
+   ["type"]={77},
+   ["channel"]={78},
+   ["color"]={79},
+   ["byClass"]={80},
+},
+-- Table: {77}
+{
+   ["ftype"]="string",
+   ["name"]="type",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=1,
+},
+-- Table: {78}
+{
+   ["ftype"]="uint32",
+   ["name"]="channel",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=2,
+},
+-- Table: {79}
+{
+   ["ftype"]="uint32",
+   ["name"]="color",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=3,
+},
+-- Table: {80}
+{
+   ["ftype"]="uint32",
+   ["name"]="byClass",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=4,
 },
 }
    local function loadast()

@@ -418,6 +418,15 @@ Dialogs["MYSLOT_RELOAD_COOLDOWN"] = {
     end,
 }
 
+Dialogs["MYSLOT_RELOAD_CHAT"] = {
+    text = L["Chat window changes take effect after you reload the UI. Reload now?"],
+    button1 = RELOADUI,
+    button2 = L["Later"],
+    OnAccept = function()
+        C_UI.Reload()
+    end,
+}
+
 Dialogs["MYSLOT_COOLDOWN_APPLY_NOW"] = {
     text = L["To apply your current specialization's Cooldown Manager layout now: copy the text below (Ctrl+C), open the Cooldown Manager (/cdm), choose Import Layout from its settings menu, paste it, name it, then select it and click Save. Otherwise the whole imported layout takes effect the next time you log in or /reload."],
     button1 = CLOSE,
@@ -700,6 +709,10 @@ local function CreateSettingMenu(opt, onChanged)
     if opt.ignoreSystemCVars == nil then
         opt.ignoreSystemCVars = true
     end
+    -- So are chat windows.
+    if opt.ignoreChat == nil then
+        opt.ignoreChat = true
+    end
 
     -- https://warcraft.wiki.gg/wiki/Action_slot
     local actionbarlist = {
@@ -973,6 +986,19 @@ local function CreateSettingMenu(opt, onChanged)
                 return opt.ignoreSystemCVars
             end,
         },
+        {
+            text = L["Chat Windows"],
+            notCheckable = false,
+            isNotRadio = true,
+            keepShownOnClick = true,
+            func = function()
+                opt.ignoreChat = not opt.ignoreChat
+                if onChanged then onChanged("ignoreChat") end
+            end,
+            checked = function()
+                return opt.ignoreChat
+            end,
+        },
     }
 
     -- Some categories are retail-only; drop their entries where the client
@@ -990,6 +1016,9 @@ local function CreateSettingMenu(opt, onChanged)
     end
     if not MySlot:IsSystemCVarSupported() then
         unsupported[L["CVars (graphics, sound, hardware)"]] = true
+    end
+    if not MySlot:IsChatSupported() then
+        unsupported[L["Chat Windows"]] = true
     end
     if not MySlot:IsPetActionBarSupported() then
         unsupported[PET .. " " .. ACTIONBARS_LABEL] = true
@@ -1054,6 +1083,10 @@ local function AllSettingMenuIgnored(opt)
     end
 
     if MySlot:IsSystemCVarSupported() and opt.ignoreSystemCVars == false then
+        return false
+    end
+
+    if MySlot:IsChatSupported() and opt.ignoreChat == false then
         return false
     end
 
@@ -1586,11 +1619,11 @@ function MySlot:ApplyIgnoreDefaults(kind, key, subkey)
     end
 end
 
--- Entries for the "CLEAR before Import" section. Pet Action Bar, Cooldown Manager
--- and CVars have no per-category clear here (pet isn't supported yet; cooldown is
--- offered as an explicit "Remove all" below), so drop them by identity rather than
--- by position to stay robust against any future change to CreateSettingMenu's
--- entry order.
+-- Entries for the "CLEAR before Import" section. Pet Action Bar, Cooldown Manager,
+-- CVars and Chat Windows have no per-category clear here (pet isn't supported yet;
+-- cooldown and chat are offered as explicit "Remove all" entries below), so drop
+-- them by identity rather than by position to stay robust against any future
+-- change to CreateSettingMenu's entry order.
 local function CreateClearMenu(opt, onChanged)
     local menu = CreateSettingMenu(opt, onChanged)
     local excluded = {
@@ -1598,6 +1631,7 @@ local function CreateClearMenu(opt, onChanged)
         [L["Cooldown Manager"]] = true,
         [L["CVars"]] = true,
         [L["CVars (graphics, sound, hardware)"]] = true,
+        [L["Chat Windows"]] = true,
     }
     for i = #menu, 1, -1 do
         if menu[i].text and excluded[menu[i].text] then
@@ -1620,6 +1654,24 @@ local function CreateClearMenu(opt, onChanged)
             end,
             checked = function ()
                 return opt.removeCooldownManager
+            end,
+        })
+    end
+
+    if MySlot:IsChatSupported() then
+        table.insert(menu, {
+            text = L["Chat Windows"],
+            notCheckable = false,
+            isNotRadio = true,
+            keepShownOnClick = true,
+            func = function ()
+                opt.removeChat = not opt.removeChat
+                if onChanged then
+                    onChanged("removeChat")
+                end
+            end,
+            checked = function ()
+                return opt.removeChat
             end,
         })
     end
@@ -1709,6 +1761,9 @@ do
         if clearOpt.removeCooldownManager then
             opt.ignoreCooldownManager = false
         end
+        if clearOpt.removeChat then
+            opt.ignoreChat = false
+        end
         if clearOpt.ignoreClickBindings then
             opt.ignoreClickBindings = false
         end
@@ -1777,14 +1832,20 @@ do
             end
 
             MySlot:Print(L["Starting backup..."])
+            -- Chat can't be read everywhere (e.g. in dungeons), so a profile that
+            -- doesn't change it must not fail over it.
+            local clearsChat = clearOpt.removeChat and MySlot:IsClearOnImportAllowed()
+            local changesChat = MySlot:IsChatSupported()
+                and (clearsChat or (actionOpt.ignoreChat == false and not MySlot:IsEmptyChat(msg.chat)))
             local backupOpt = BackupOpt()
             backupOpt.backupCVars = msg.cvar
+            backupOpt.ignoreChat = not changesChat
             local backup = MySlot:Export(backupOpt)
 
             if not backup then
                 MySlot:Print(L["Backup failed"])
 
-                if not forceImport or MySlot:GetCVarKinds(actionOpt) then
+                if not forceImport or MySlot:GetCVarKinds(actionOpt) or changesChat then
                     return
                 end
             end
@@ -1806,6 +1867,9 @@ do
                 end
                 if clearOpt.removeCooldownManager then
                     MySlot:Clear("COOLDOWNMANAGER")
+                end
+                if clearOpt.removeChat then
+                    MySlot:Clear("CHAT")
                 end
                 if clearOpt.ignoreClickBindings then
                     MySlot:Clear("CLICKBINDING")
@@ -2838,6 +2902,9 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
             MySlot:Clear("BINDING", opt)
         elseif what == "talents" then
             MySlot:Clear("TALENTLOADOUT")
+        elseif what == "chat" then
+            MySlot:Clear("CHAT")
+            MySlot:AnnounceChatPending()
         else
             OpenSettings()
         end

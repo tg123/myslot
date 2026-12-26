@@ -1481,6 +1481,571 @@ do
     end
 end
 
+-- {{{ Chat windows
+do
+    -- Everything here goes through the client's saved chat settings, from which
+    -- Blizzard rebuilds the windows on load. Blizzard's FCF_* functions and chat
+    -- frames are never touched: that would taint the chat, hence the reload.
+    local MAIN_WINDOW, COMBAT_LOG_WINDOW = 1, 2
+    local MAX_WINDOWS = Constants and Constants.ChatFrameConstants
+        and Constants.ChatFrameConstants.MaxChatWindows or 10
+    local FLAG_LOCKED, FLAG_UNINTERACTABLE, FLAG_DEFAULT_NAME = 1, 2, 4
+    local OFFSET_SCALE = 1000000
+    local MAX_NAME_BYTES = 64
+    local ZONE_CHANNEL = Enum and Enum.PermanentChatChannelType and Enum.PermanentChatChannelType.Zone or 1
+    local POINTS = {
+        TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+        BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+    }
+    local REQUIRED = {
+        "GetChatWindowInfo", "GetChatWindowMessages", "GetChatWindowChannels",
+        "GetChatWindowSavedPosition", "GetChatWindowSavedDimensions",
+        "SetChatWindowName", "SetChatWindowSize", "SetChatWindowColor", "SetChatWindowAlpha",
+        "SetChatWindowShown", "SetChatWindowLocked", "SetChatWindowDocked", "SetChatWindowUninteractable",
+        "SetChatWindowSavedPosition", "SetChatWindowSavedDimensions",
+        "AddChatWindowMessages", "RemoveChatWindowMessages",
+        "AddChatWindowChannel", "RemoveChatWindowChannel",
+    }
+
+    local reloadPending = false
+
+    function MySlot:IsChatSupported()
+        for _, name in ipairs(REQUIRED) do
+            if type(_G[name]) ~= "function" then return false end
+        end
+        return type(_G.ChatTypeGroup) == "table" and type(_G.ChatTypeInfo) == "table"
+    end
+
+    function MySlot:IsEmptyChat(chat)
+        return chat == nil or (next(chat.window or {}) == nil and next(chat.color or {}) == nil)
+    end
+
+    -- Why chat settings can't be read or written right now; nil when they can.
+    local function Blocker()
+        if InCombatLockdown() then return L["you are in combat"] end
+        if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+            return L["the game restricts chat here"]
+        end
+    end
+
+    -- Passes its arguments through, failing on values the client hides from addons.
+    local function Visible(...)
+        if issecretvalue then
+            for i = 1, select("#", ...) do
+                if issecretvalue((select(i, ...))) then error(L["the game restricts chat here"], 0) end
+            end
+        end
+        return ...
+    end
+
+    -- The built-in windows' own names, in the client's language.
+    local function DefaultName(id)
+        return id == MAIN_WINDOW and _G.GENERAL or id == COMBAT_LOG_WINDOW and _G.COMBAT_LOG or nil
+    end
+
+    local function IsInteger(v, min, max)
+        return type(v) == "number" and v >= min and v <= max and v == math.floor(v)
+    end
+
+    local function Round(v) return math.floor(v + 0.5) end
+
+    local function PackColor(r, g, b)
+        return Round(r * 255) * 65536 + Round(g * 255) * 256 + Round(b * 255)
+    end
+
+    local function UnpackColor(color)
+        return math.floor(color / 65536) / 255, math.floor(color / 256) % 256 / 255, color % 256 / 255
+    end
+
+    -- Window names are user text from a possibly shared profile: no textures,
+    -- links or other markup, and a sane length.
+    local function CleanName(name)
+        name = (name or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", "")
+            :gsub("|H.-|h", ""):gsub("|h", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", "")
+            :gsub("|n", " "):gsub("[|%c]", "")
+        if #name > MAX_NAME_BYTES then
+            local cut = MAX_NAME_BYTES
+            -- Don't cut through a UTF-8 character.
+            while cut > 0 and name:byte(cut + 1) >= 128 and name:byte(cut + 1) < 192 do cut = cut - 1 end
+            name = name:sub(1, cut)
+        end
+        return strtrim(name)
+    end
+
+    -- Windows the client keeps for itself: main, combat log and, on clients that
+    -- reserve a third one, voice transcription.
+    local function ReservedWindows()
+        return C_ChatInfo and C_ChatInfo.GetNumReservedChatWindows
+            and C_ChatInfo.GetNumReservedChatWindows() or 3
+    end
+
+    local function ReadWindow(id)
+        local name, size, r, g, b, alpha, shown, locked, docked, uninteractable = Visible(GetChatWindowInfo(id))
+        if docked == 0 then docked = nil end
+        local window = {
+            id = id, name = name or "", size = size or 0,
+            r = r or 0, g = g or 0, b = b or 0, alpha = alpha or 0,
+            docked = docked and (tonumber(docked) or id) or nil,
+            locked = locked and locked ~= 0 or false,
+            uninteractable = uninteractable and uninteractable ~= 0 or false,
+            active = id == MAIN_WINDOW or (docked or (shown and shown ~= 0)) and true or false,
+            messages = {}, channels = {},
+        }
+        for _, group in ipairs({ Visible(GetChatWindowMessages(id)) }) do
+            window.messages[group] = true
+        end
+        -- name, standard channel ID (0 for custom and community channels), ...
+        local channels = { Visible(GetChatWindowChannels(id)) }
+        for i = 1, #channels, 2 do
+            local zone = tonumber(channels[i + 1]) or 0
+            window.channels[#window.channels + 1] = { name = channels[i], zone = zone > 0 and zone or nil }
+        end
+        return window
+    end
+
+    local function ReadWindows()
+        local windows = {}
+        for id = 1, MAX_WINDOWS do windows[id] = ReadWindow(id) end
+        return windows
+    end
+
+    local MAX_STANDARD_CHANNEL_ID = 100
+
+    -- A standard channel's name in the client's language; nil when it doesn't exist here.
+    local function StandardChannelName(zone)
+        local get = C_ChatInfo and C_ChatInfo.GetChannelShortcutForChannelID
+        if not get then return nil end
+        local ok, name = pcall(get, zone)
+        return ok and type(name) == "string" and name ~= "" and name or nil
+    end
+
+    -- standard channel ID -> its number for this character. Numbers differ between
+    -- characters, and the client files channel colors under them.
+    local function JoinedStandardChannels()
+        local numbers = {}
+        if not (GetChannelList and C_ChatInfo and C_ChatInfo.GetChannelInfoFromIdentifier) then return numbers end
+        local list = { Visible(GetChannelList()) }
+        for i = 1, #list, 3 do
+            local info = C_ChatInfo.GetChannelInfoFromIdentifier(list[i + 1])
+            if info and info.channelType == ZONE_CHANNEL and (info.zoneChannelID or 0) > 0 then
+                numbers[info.zoneChannelID] = list[i]
+            end
+        end
+        return numbers
+    end
+
+    -- Chat types whose color can be transferred by name. Numbered channels go by
+    -- channel ID instead, and REPLY always follows WHISPER.
+    local function ColorInfo(chatType)
+        if type(chatType) ~= "string" or chatType == "REPLY" or chatType:find("^CHANNEL%d+$") then return nil end
+        local info = _G.ChatTypeInfo[chatType]
+        return type(info) == "table" and info.r and info or nil
+    end
+
+    local function ReadChat()
+        local chat = _MySlot.Chat()
+        chat.messageGroup, chat.window, chat.color, chat.channel = {}, {}, {}, {}
+
+        for group in pairs(_G.ChatTypeGroup) do chat.messageGroup[#chat.messageGroup + 1] = group end
+        table.sort(chat.messageGroup)
+
+        local joined = JoinedStandardChannels()
+        local known = {}
+        for zone in pairs(joined) do known[zone] = true end
+        for zone = 1, MAX_STANDARD_CHANNEL_ID do
+            if StandardChannelName(zone) then known[zone] = true end
+        end
+
+        for id, window in ipairs(ReadWindows()) do
+            if window.active and (id <= COMBAT_LOG_WINDOW or id > ReservedWindows()) then
+                local w = _MySlot.ChatWindow()
+                w.id = id
+                -- Default names differ by language, so they go as a flag.
+                local hasDefaultName = id <= COMBAT_LOG_WINDOW
+                    and (window.name == "" or window.name == DefaultName(id))
+                if not hasDefaultName then w.name = CleanName(window.name) end
+                w.fontSize = Round(window.size)
+                w.color = PackColor(window.r, window.g, window.b)
+                w.alpha = Round(window.alpha * 255)
+                w.docked = window.docked
+                w.flags = (window.locked and FLAG_LOCKED or 0)
+                    + (window.uninteractable and FLAG_UNINTERACTABLE or 0)
+                    + (hasDefaultName and FLAG_DEFAULT_NAME or 0)
+
+                -- Edit Mode places the main window; docked ones follow it.
+                if id ~= MAIN_WINDOW and not window.docked then
+                    local point, x, y = Visible(GetChatWindowSavedPosition(id))
+                    if POINTS[point] and x and y and math.abs(x) <= 1 and math.abs(y) <= 1 then
+                        w.point = point
+                        w.x, w.y = Round((x + 1) * OFFSET_SCALE), Round((y + 1) * OFFSET_SCALE)
+                    end
+                    local width, height = Visible(GetChatWindowSavedDimensions(id))
+                    if width and height and width > 0 and height > 0 then
+                        w.width, w.height = Round(width), Round(height)
+                    end
+                end
+
+                w.message, w.channel = {}, {}
+                for i, group in ipairs(chat.messageGroup) do
+                    if window.messages[group] then w.message[#w.message + 1] = i end
+                end
+                for _, channel in ipairs(window.channels) do
+                    if channel.zone then
+                        w.channel[#w.channel + 1] = channel.zone
+                        known[channel.zone] = true
+                    end
+                end
+                chat.window[#chat.window + 1] = w
+            end
+        end
+
+        for zone in pairs(known) do chat.channel[#chat.channel + 1] = zone end
+        table.sort(chat.channel)
+
+        local function AddColor(field, value, info)
+            Visible(info.r, info.g, info.b)
+            local c = _MySlot.ChatColor()
+            c[field] = value
+            c.color = PackColor(info.r, info.g, info.b)
+            c.byClass = info.colorNameByClass and 1 or 0
+            chat.color[#chat.color + 1] = c
+        end
+        local types = {}
+        -- Blizzard moves the entries of ChatTypeInfo to its __index table on load.
+        local moved = (getmetatable(_G.ChatTypeInfo) or {}).__index
+        for _, list in ipairs({ _G.ChatTypeInfo, type(moved) == "table" and moved or nil }) do
+            for chatType in pairs(list) do
+                if ColorInfo(chatType) then types[#types + 1] = chatType end
+            end
+        end
+        table.sort(types)
+        for _, chatType in ipairs(types) do AddColor("type", chatType, ColorInfo(chatType)) end
+        for _, zone in ipairs(chat.channel) do
+            local info = joined[zone] and _G.ChatTypeInfo["CHANNEL" .. joined[zone]]
+            if info and info.r then AddColor("channel", zone, info) end
+        end
+        return chat
+    end
+
+    -- Returns nil, after saying why, when the chat setup can't be read.
+    function MySlot:GetChat()
+        local reason = Blocker()
+        if not reason then
+            local ok, result = pcall(ReadChat)
+            if ok then return result end
+            reason = tostring(result)
+        end
+        self:Print(L["Could not read your chat windows: %s"]:format(reason))
+        return nil
+    end
+
+    -- Turns a window from a profile into checked values, dropping what is invalid.
+    local function CheckWindow(chat, w)
+        local out = { id = w.id, name = w.name and CleanName(w.name), messages = {}, channels = {} }
+        if IsInteger(w.fontSize, 6, 64) or w.fontSize == 0 then out.size = w.fontSize end
+        if IsInteger(w.color, 0, 0xFFFFFF) then out.color = w.color end
+        if IsInteger(w.alpha, 0, 255) then out.alpha = w.alpha / 255 end
+        if IsInteger(w.docked, 1, 100) then out.docked = w.docked end
+        if IsInteger(w.flags, 0, 0xFFFF) then
+            out.locked = w.flags % 2 == 1
+            out.uninteractable = math.floor(w.flags / FLAG_UNINTERACTABLE) % 2 == 1
+            if math.floor(w.flags / FLAG_DEFAULT_NAME) % 2 == 1 then out.name = DefaultName(w.id) end
+        end
+        if POINTS[w.point] and IsInteger(w.x, 0, 2 * OFFSET_SCALE) and IsInteger(w.y, 0, 2 * OFFSET_SCALE) then
+            out.point, out.x, out.y = w.point, w.x / OFFSET_SCALE - 1, w.y / OFFSET_SCALE - 1
+        end
+        if IsInteger(w.width, 50, 10000) and IsInteger(w.height, 20, 10000) then
+            out.width, out.height = w.width, w.height
+        end
+        for _, i in ipairs(w.message or {}) do
+            local group = chat.messageGroup and chat.messageGroup[i]
+            if group then out.messages[group] = true end
+        end
+        for _, zone in ipairs(w.channel or {}) do
+            if IsInteger(zone, 1, 0xFFFF) then out.channels[zone] = true end
+        end
+        return out
+    end
+
+    -- Pairs profile windows with windows here: built-in ones by number, others by
+    -- name, and new ones with the free slots. Returns the pairs and the names left over.
+    local function MatchWindows(chat, current)
+        local pairsOut, unmatched, leftover, used = {}, {}, {}, {}
+        local firstOwn = ReservedWindows() + 1
+        for _, w in ipairs(chat.window or {}) do
+            local want = CheckWindow(chat, w)
+            local target
+            if want.id == MAIN_WINDOW or want.id == COMBAT_LOG_WINDOW then
+                target = want.id
+            else
+                want.name = want.name or ""
+                for id = firstOwn, MAX_WINDOWS do
+                    if not used[id] and current[id].active and CleanName(current[id].name) == want.name then
+                        target = id
+                        break
+                    end
+                end
+            end
+            if not target then
+                unmatched[#unmatched + 1] = want
+            elseif not used[target] then
+                used[target] = true
+                pairsOut[#pairsOut + 1] = { id = target, want = want }
+            end
+        end
+        -- On load Blizzard docks windows by slot, putting a tab last when its saved
+        -- place is still further back. Slots in tab order keep the tabs in order.
+        for i, want in ipairs(unmatched) do want.order = i end
+        table.sort(unmatched, function(a, b)
+            local da, db = a.docked or math.huge, b.docked or math.huge
+            if da ~= db then return da < db end
+            return a.order < b.order
+        end)
+        for _, want in ipairs(unmatched) do
+            local target
+            for id = firstOwn, MAX_WINDOWS do
+                if not used[id] and not current[id].active then target = id; break end
+            end
+            if target then
+                used[target] = true
+                pairsOut[#pairsOut + 1] = { id = target, want = want, isNew = true }
+            else
+                leftover[#leftover + 1] = want.name
+            end
+        end
+        return pairsOut, leftover
+    end
+
+    -- known: { messages =, channels = } sets the exporting client knows.
+    -- Returns how many standard channels could not be shown.
+    local function WriteWindow(id, want, have, isNew, known, dockIndex)
+        if want.name and (isNew or want.name ~= CleanName(have.name)) then SetChatWindowName(id, want.name) end
+        -- 0 means the default size, but the client ignores it when set.
+        local size = want.size or (isNew and 0) or have.size
+        if size ~= have.size then
+            SetChatWindowSize(id, size > 0 and size or _G.CHAT_FRAME_DEFAULT_FONT_SIZE or 14)
+        end
+        if want.color or isNew then SetChatWindowColor(id, UnpackColor(want.color or 0)) end
+        if want.alpha or isNew then SetChatWindowAlpha(id, want.alpha or 0.25) end
+        if want.uninteractable ~= nil or isNew then
+            SetChatWindowUninteractable(id, want.uninteractable or false)
+        end
+
+        -- The main window is always docked first, and Edit Mode locks and places it.
+        if id ~= MAIN_WINDOW then
+            if want.locked ~= nil or isNew then SetChatWindowLocked(id, want.locked or false) end
+            if want.docked then
+                -- A docked window is only "shown" while its tab is selected.
+                if dockIndex then
+                    SetChatWindowDocked(id, dockIndex)
+                    SetChatWindowShown(id, false)
+                end
+            else
+                SetChatWindowDocked(id, nil)
+                SetChatWindowShown(id, true)
+                if want.width then SetChatWindowSavedDimensions(id, want.width, want.height) end
+                if want.point then SetChatWindowSavedPosition(id, want.point, want.x, want.y) end
+            end
+        end
+
+        for group in pairs(have.messages) do
+            if not want.messages[group] and (isNew or known.messages[group]) then
+                RemoveChatWindowMessages(id, group)
+            end
+        end
+        for group in pairs(want.messages) do
+            if not have.messages[group] and rawget(_G.ChatTypeGroup, group) then AddChatWindowMessages(id, group) end
+        end
+
+        -- Custom and community channels in a window that already exists are the
+        -- user's own; the profile has nothing to say about them.
+        local shown = {}
+        for _, channel in ipairs(have.channels) do
+            if isNew or (channel.zone and known.channels[channel.zone] and not want.channels[channel.zone]) then
+                RemoveChatWindowChannel(id, channel.name)
+            elseif channel.zone then
+                shown[channel.zone] = true
+            end
+        end
+        local missing = 0
+        for zone in pairs(want.channels) do
+            if not shown[zone] then
+                local name = StandardChannelName(zone)
+                local added
+                if name then
+                    added = AddChatWindowChannel(id, name)
+                    if added and added ~= zone then
+                        RemoveChatWindowChannel(id, name)
+                        added = nil
+                    end
+                end
+                if not added then missing = missing + 1 end
+            end
+        end
+        return missing
+    end
+
+    local function WriteColors(chat)
+        if type(ChangeChatColor) ~= "function" then return end
+        local joined = JoinedStandardChannels()
+        for _, c in ipairs(chat.color or {}) do
+            local chatType, info = c.type, ColorInfo(c.type)
+            if not chatType and c.channel and joined[c.channel] then
+                chatType = "CHANNEL" .. joined[c.channel]
+                info = _G.ChatTypeInfo[chatType]
+            end
+            if info and info.r and IsInteger(c.color, 0, 0xFFFFFF) then
+                if PackColor(info.r, info.g, info.b) ~= c.color then
+                    ChangeChatColor(chatType, UnpackColor(c.color))
+                end
+                local byClass = c.byClass == 1
+                if c.byClass and SetChatColorNameByClass and (info.colorNameByClass and true or false) ~= byClass then
+                    SetChatColorNameByClass(chatType, byClass)
+                end
+            end
+        end
+    end
+
+    local function Set(list)
+        local set = {}
+        for _, v in ipairs(list or {}) do set[v] = true end
+        return set
+    end
+
+    -- Merges a profile's chat setup into the current one. Returns false, after
+    -- saying why, when nothing was changed.
+    function MySlot:ApplyChat(chat)
+        local reason = Blocker()
+        local current
+        if not reason then
+            local ok, result = pcall(ReadWindows)
+            if ok then current = result else reason = tostring(result) end
+        end
+        if reason then
+            self:Print(L["Chat windows were not imported: %s"]:format(reason))
+            return false
+        end
+
+        local matches, leftover = MatchWindows(chat, current)
+        local known = { messages = Set(chat.messageGroup), channels = Set(chat.channel) }
+
+        -- Tabs already docked keep their place; others go behind them, in profile order.
+        -- Tabs are numbered without gaps, which Blizzard would fill in another order.
+        local byId, tabs = {}, {}
+        for _, match in ipairs(matches) do byId[match.id] = match end
+        for id, window in ipairs(current) do
+            local match = byId[id]
+            if id ~= MAIN_WINDOW then
+                if match and match.want.docked and (match.isNew or not window.docked) then
+                    tabs[#tabs + 1] = { id = id, group = 2, place = match.want.docked, match = match }
+                elseif window.docked and (not match or match.want.docked) then
+                    tabs[#tabs + 1] = { id = id, group = 1, place = window.docked }
+                end
+            end
+        end
+        table.sort(tabs, function(a, b)
+            if a.group ~= b.group then return a.group < b.group end
+            if a.place ~= b.place then return a.place < b.place end
+            return a.id < b.id
+        end)
+        for i, tab in ipairs(tabs) do
+            if tab.match then
+                tab.match.dockIndex = i + 1
+            elseif tab.place ~= i + 1 then
+                SetChatWindowDocked(tab.id, i + 1)
+            end
+        end
+
+        local updated, added, failed, missing = 0, 0, 0, 0
+        reloadPending = reloadPending or #matches > 0
+        for _, match in ipairs(matches) do
+            local done, result = pcall(WriteWindow, match.id, match.want, current[match.id], match.isNew,
+                known, match.dockIndex)
+            if not done then
+                failed = failed + 1
+                self:Print(L["Could not set up chat window %d: %s"]:format(match.id, tostring(result)))
+            else
+                missing = missing + result
+                if match.isNew then added = added + 1 else updated = updated + 1 end
+            end
+        end
+
+        local colorsDone, problem = pcall(WriteColors, chat)
+        if not colorsDone then
+            self:Print(L["Could not apply all chat colors: %s"]:format(tostring(problem)))
+        end
+
+        for _, name in ipairs(leftover) do
+            self:Print(L["No free chat window for '%s'"]:format(name))
+        end
+        if missing > 0 then
+            self:Print(L["%d standard channels could not be added to chat windows on this character."]:format(missing))
+        end
+        self:Print(L["Chat windows: %d updated, %d added, %d skipped, %d failed."]:format(
+            updated, added, #leftover, failed))
+        return true
+    end
+
+    -- Closes every window the user created. As when closing one by hand, what it
+    -- showed moves to the main window so no message disappears.
+    function MySlot:ClearChat()
+        local reason = Blocker()
+        local closedCount
+        if not reason then
+            local ok, result = pcall(function()
+                local windows = ReadWindows()
+                local main = windows[MAIN_WINDOW]
+                local mainChannels = {}
+                for _, channel in ipairs(main.channels) do mainChannels[channel.name] = true end
+                local closed = 0
+                for id = ReservedWindows() + 1, MAX_WINDOWS do
+                    local window = windows[id]
+                    if window.active then
+                        reloadPending = true
+                        for group in pairs(window.messages) do
+                            if not main.messages[group] then
+                                AddChatWindowMessages(MAIN_WINDOW, group)
+                                main.messages[group] = true
+                            end
+                            RemoveChatWindowMessages(id, group)
+                        end
+                        for _, channel in ipairs(window.channels) do
+                            if not mainChannels[channel.name] then
+                                AddChatWindowChannel(MAIN_WINDOW, channel.name)
+                                mainChannels[channel.name] = true
+                            end
+                            RemoveChatWindowChannel(id, channel.name)
+                        end
+                        SetChatWindowDocked(id, nil)
+                        SetChatWindowShown(id, false)
+                        closed = closed + 1
+                    end
+                end
+                return closed
+            end)
+            if ok then closedCount = result else reason = tostring(result) end
+        end
+        if reason then
+            self:Print(L["Could not clear chat windows: %s"]:format(reason))
+            return false
+        end
+        self:Print(L["Closed %d chat window(s)"]:format(closedCount))
+        return true
+    end
+
+    -- Tells the user once that changed chat windows need a reload. quiet: another
+    -- prompt already offers one.
+    function MySlot:AnnounceChatPending(quiet)
+        if not reloadPending then return end
+        reloadPending = false
+        self:Print(L["Chat window changes take effect after you /reload. Changing chat windows before that may undo them."])
+        if not quiet and self.ShowPopup then
+            self:ShowPopup("MYSLOT_RELOAD_CHAT")
+        end
+    end
+end
+-- }}}
+
 function MySlot:Export(opt)
     -- Exporting picks up and puts back macro slots (GetSlotInfo), which is
     -- protected while in combat.
@@ -1594,6 +2159,11 @@ function MySlot:Export(opt)
     if cvarKinds then
         msg.cvar = self:GetCVars(cvarKinds, opt.backupCVars)
         if not msg.cvar then return nil end
+    end
+
+    if opt.ignoreChat == false and self:IsChatSupported() then
+        msg.chat = self:GetChat()
+        if not msg.chat then return nil end
     end
 
     local ct = msg:Serialize()
@@ -1725,6 +2295,7 @@ function MySlot:Import(text, opt)
     if IsEmptyTable(msg.slot) and IsEmptyTable(msg.bind) and IsEmptyTable(msg.macro)
         and IsEmptyTable(msg.clickBinding)
         and IsEmptyTable(msg.cvar)
+        and self:IsEmptyChat(msg.chat)
         and IsEmptyTable(msg.petslot)
         and (msg.cooldownManager == nil or msg.cooldownManager == "") and not force then
         MySlot:Print(L["Nothing to import"])
@@ -2224,7 +2795,7 @@ end
 
 -- Tell the user once that the Cooldown Manager layout was saved and applies on the
 -- next login or /reload: a chat line with a link to apply the current spec's layout
--- now, and a prompt offering to reload right away.
+-- now, and a prompt offering to reload right away. Returns true when it did.
 function MySlot:AnnounceCooldownManagerPending()
     if not cooldownAnnouncePending then
         return
@@ -2240,6 +2811,7 @@ function MySlot:AnnounceCooldownManagerPending()
     if self.ShowPopup then
         self:ShowPopup("MYSLOT_RELOAD_COOLDOWN")
     end
+    return true
 end
 
 -- Cooldown Manager (Cooldown Viewer) is retail-only in practice. Its
@@ -2501,6 +3073,8 @@ function MySlot:RecoverData(msg, opt)
     local function StoppedByCombat()
         if InCombatLockdown() then
             MySlot:Print(L["Import stopped: you entered combat. Import again once out of combat."])
+            -- Windows closed by CLEAR before Import still need the reload.
+            MySlot:AnnounceChatPending()
             return true
         end
         return false
@@ -2861,6 +3435,11 @@ function MySlot:RecoverData(msg, opt)
     end
 
 
+    if opt.actionOpt.ignoreChat == false and not self:IsEmptyChat(msg.chat) and self:IsChatSupported() then
+        self:ApplyChat(msg.chat)
+    end
+
+
     local cvarKinds = self:GetCVarKinds(opt.actionOpt)
     local stopped = false
     if cvarKinds and not IsEmptyTable(msg.cvar) then
@@ -2873,7 +3452,8 @@ function MySlot:RecoverData(msg, opt)
         MySlot:Print(L["All slots were restored"])
     end
     -- The layout is already saved at this point, even when the CVars were stopped.
-    MySlot:AnnounceCooldownManagerPending()
+    local prompted = MySlot:AnnounceCooldownManagerPending()
+    MySlot:AnnounceChatPending(prompted)
 end
 
 function MySlot:Clear(what, opt)
@@ -2930,6 +3510,10 @@ function MySlot:Clear(what, opt)
         -- SetProfileByInfo is protected in combat, so skip while in combat lockdown.
         if self:IsClickBindingSupported() and not InCombatLockdown() then
             C_ClickBindings.SetProfileByInfo({})
+        end
+    elseif what == "CHAT" then
+        if self:IsChatSupported() then
+            self:ClearChat()
         end
     elseif what == "TALENTLOADOUT" then
         -- Only the "Myslot" loadouts "Apply talents" created, in every spec.

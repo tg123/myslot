@@ -13,6 +13,8 @@ message Charactor {
 
 	repeated CVar cvar = 7;
 
+	optional Chat chat = 8;
+
 	optional uint32 ver = 14;
 	optional string name = 15;
 }
@@ -20,6 +22,51 @@ message Charactor {
 message CVar {
 	optional string name = 1;
 	optional string value = 2;
+}
+
+message Chat {
+	// Message groups and standard channels the exporting client knows. Windows list
+	// what they show; anything known but not listed is off, anything else is unknown.
+	repeated string messageGroup = 1;
+	repeated ChatWindow window = 2;
+	repeated ChatColor color = 3;
+	repeated uint32 channel = 4;
+}
+
+message ChatWindow {
+	// 1 = main window, 2 = combat log; other windows are matched by name
+	optional uint32 id = 1;
+	optional string name = 2;
+	optional uint32 fontSize = 3;
+	// 0xRRGGBB
+	optional uint32 color = 4;
+	// 0-255
+	optional uint32 alpha = 5;
+	// tab order, absent when not docked
+	optional uint32 docked = 6;
+	// LOCKED = 1, UNINTERACTABLE = 2, DEFAULT_NAME = 4 (main window and combat log)
+	optional uint32 flags = 7;
+
+	// offsets are fractions of the screen, stored as (offset + 1) * 1000000
+	optional string point = 8;
+	optional uint32 x = 9;
+	optional uint32 y = 10;
+	optional uint32 width = 11;
+	optional uint32 height = 12;
+
+	// indexes into Chat.messageGroup, starting at 1
+	repeated uint32 message = 13;
+	// standard channel IDs, never custom or community channels
+	repeated uint32 channel = 14;
+}
+
+message ChatColor {
+	optional string type = 1;
+	// standard channel ID, instead of type
+	optional uint32 channel = 2;
+	// 0xRRGGBB
+	optional uint32 color = 3;
+	optional uint32 byClass = 4;
 }
 
 message ClickBinding {
