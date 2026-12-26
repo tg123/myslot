@@ -37,6 +37,11 @@ jobs:
         package="$RUNNER_TEMP/package"
         unzip -q .release/Myslot-*.zip -d "$package"
 
+        if [ ! -r "$package/Myslot/Myslot.toc" ]; then
+          echo "::error::Myslot.toc is missing from the package or unreadable"
+          exit 1
+        fi
+
         missing=0
         while read -r file; do
           if [ ! -f "$package/Myslot/$file" ]; then
