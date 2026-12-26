@@ -1619,7 +1619,7 @@ function MySlot:ApplyIgnoreDefaults(kind, key, subkey)
     end
 end
 
--- Entries for the "CLEAR before import" section. Pet Action Bar, Cooldown Manager,
+-- Entries for the "CLEAR before Import" section. Pet Action Bar, Cooldown Manager,
 -- CVars and Chat Windows have no per-category clear here (pet isn't supported yet;
 -- cooldown and chat are offered as explicit "Remove all" entries below), so drop
 -- them by identity rather than by position to stay robust against any future
