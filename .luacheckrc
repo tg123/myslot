@@ -32,9 +32,3 @@ read_globals = {
         fields = { SmartNavigationCloseHandler = { read_only = false } },
     },
 }
-
-files = {
-    ["locales.lua"] = {
-        ignore = { "542" }, -- empty localization stubs
-    },
-}

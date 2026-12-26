@@ -10,7 +10,7 @@ local function ci(fn)
     end
 end
 
-local CLEAR_TITLE = "|cffff0000" .. MySlot.L["CLEAR"] .. "|r" .. MySlot.L[" before Import"]
+local CLEAR_TITLE = MySlot.L["%s before import"]:format("|cffff0000" .. MySlot.L["CLEAR"] .. "|r")
 
 local function clearItem(ui, title, label)
     local seen = false
@@ -21,15 +21,15 @@ local function clearItem(ui, title, label)
 end
 
 T.describe("GUI", function()
-    T.it("seeds the CLEAR before Import menu from saved defaults", ci(function(ui)
+    T.it("seeds the CLEAR before import menu from saved defaults", ci(function(ui)
         ui.MyslotAccountSettings.defaultIgnore = { clear = { ignoreMacros = { ACCOUNT = true } } }
         ui.addon:ApplyIgnoreDefaults("clear")
         ui.importArrow.scripts.OnClick(ui.importArrow)
         T.assert.is_true(clearItem(ui, CLEAR_TITLE, _G.MACRO or "MACRO").checked())
-        T.assert.is_false(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Binding"]).checked())
+        T.assert.is_false(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Bindings"]).checked())
     end))
 
-    T.it("offers default CLEAR options only when CLEAR before Import is allowed", ci(function(ui)
+    T.it("offers default CLEAR options only when CLEAR before import is allowed", ci(function(ui)
         local title = (_G.DEFAULT or "DEFAULT") .. ": " .. CLEAR_TITLE
         ui.addon:ShowIgnoreDefaultsMenu("import")
         T.assert.not_nil(ui.menu:Find(title))
@@ -40,7 +40,7 @@ T.describe("GUI", function()
         T.assert.equal(nil, ui.menu:Find(title))
     end))
 
-    T.it("clears before import only while CLEAR before Import is allowed", ci(function(ui)
+    T.it("clears before import only while CLEAR before import is allowed", ci(function(ui)
         local cleared = {}
         ui.addon.Import = function() return {} end
         ui.addon.IsTalentStringSupported = function() return false end
@@ -109,11 +109,11 @@ T.describe("GUI", function()
         ui.importArrow.scripts.OnClick(ui.importArrow)
         clearItem(ui, CLEAR_TITLE, macro):Find(account):Click()
         ui.addon:ShowIgnoreDefaultsMenu("import")
-        clearItem(ui, (_G.DEFAULT or "DEFAULT") .. ": " .. CLEAR_TITLE, MySlot.L["Key Binding"])
+        clearItem(ui, (_G.DEFAULT or "DEFAULT") .. ": " .. CLEAR_TITLE, MySlot.L["Key Bindings"])
             :Find(MySlot.L["Keyboard"]):Click()
         ui.importArrow.scripts.OnClick(ui.importArrow)
         T.assert.is_false(clearItem(ui, CLEAR_TITLE, macro):Find(account).checked())
-        T.assert.is_true(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Binding"]):Find(MySlot.L["Keyboard"]).checked())
+        T.assert.is_true(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Bindings"]):Find(MySlot.L["Keyboard"]).checked())
     end))
 
     T.it("switches the dropdowns between account-wide and character defaults", ci(function(ui)
@@ -327,7 +327,7 @@ T.describe("GUI", function()
         end
 
         -- Submenus are inlined, indented, below their parent, and still toggle.
-        local parent, at = shown:Find(MySlot.L["Key Binding"])
+        local parent, at = shown:Find(MySlot.L["Key Bindings"])
         while not parent do
             local nextPage = shown.items[#shown.items]
             T.assert.is_true(nextPage.text:find("^NEXT") ~= nil)
@@ -336,7 +336,7 @@ T.describe("GUI", function()
                 T.assert.equal(nil, info.hasArrow)
                 T.assert.equal(nil, info.menuList)
             end
-            parent, at = shown:Find(MySlot.L["Key Binding"])
+            parent, at = shown:Find(MySlot.L["Key Bindings"])
         end
         local child = shown:Find("    " .. MySlot.L["Keyboard"])
         T.assert.not_nil(parent)

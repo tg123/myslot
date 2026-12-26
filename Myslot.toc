@@ -2,17 +2,17 @@
 ## X-Curse-Project-ID: 48863
 ## X-Wago-ID: BKpq0BGE
 ## Title: Myslot
-## Notes: @localization(locale="enUS", key="TOC_NOTES")@
-## Notes-deDE: @localization(locale="deDE", key="TOC_NOTES")@
-## Notes-esES: @localization(locale="esES", key="TOC_NOTES")@
-## Notes-esMX: @localization(locale="esMX", key="TOC_NOTES")@
-## Notes-frFR: @localization(locale="frFR", key="TOC_NOTES")@
-## Notes-itIT: @localization(locale="itIT", key="TOC_NOTES")@
-## Notes-koKR: @localization(locale="koKR", key="TOC_NOTES")@
-## Notes-ptBR: @localization(locale="ptBR", key="TOC_NOTES")@
-## Notes-ruRU: @localization(locale="ruRU", key="TOC_NOTES")@
-## Notes-zhCN: @localization(locale="zhCN", key="TOC_NOTES")@
-## Notes-zhTW: @localization(locale="zhTW", key="TOC_NOTES")@
+## Notes: Myslot is for transferring settings between accounts. Feedback farmer1992@gmail.com
+## Notes-deDE: Myslot dient zum Übertragen von Einstellungen zwischen Konten. Feedback farmer1992@gmail.com
+## Notes-esES: Myslot es para transferir configuraciones entre cuentas. Comentarios: farmer1992@gmail.com
+## Notes-esMX: Myslot es para transferir configuraciones entre cuentas. Comentarios: farmer1992@gmail.com
+## Notes-frFR: Myslot permet de transférer des paramètres entre comptes. Retour : farmer1992@gmail.com
+## Notes-itIT: Myslot serve per trasferire impostazioni tra account. Feedback: farmer1992@gmail.com
+## Notes-koKR: Myslot은 계정 간 설정 전송에 사용됩니다. 피드백: farmer1992@gmail.com
+## Notes-ptBR: Myslot é para transferir configurações entre contas. Feedback: farmer1992@gmail.com
+## Notes-ruRU: Myslot предназначен для передачи настроек между учетными записями. Обратная связь: farmer1992@gmail.com
+## Notes-zhCN: Myslot 用于在账户之间传输设置。反馈: farmer1992@gmail.com
+## Notes-zhTW: Myslot 用於在帳號之間傳輸設定。反饋: farmer1992@gmail.com
 ## Author: Boshi Lian(farmer1992@gmail.com)
 ## Version: @project-version@
 ## SavedVariables: MyslotExports, MyslotAccountSettings
@@ -49,6 +49,7 @@ tests\cases\protobuf.lua
 tests\cases\cvar.lua
 tests\cases\chat.lua
 tests\cases\gui.lua
+tests\cases\locales.lua
 tests\cases\macro.lua
 tests\cases\petbar.lua
 tests\cases\roundtrip.lua
