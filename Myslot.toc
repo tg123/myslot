@@ -48,6 +48,7 @@ tests\cases\crc32.lua
 tests\cases\protobuf.lua
 tests\cases\cvar.lua
 tests\cases\chat.lua
+tests\cases\editmode.lua
 tests\cases\gui.lua
 tests\cases\locales.lua
 tests\cases\macro.lua
