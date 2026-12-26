@@ -160,6 +160,8 @@ menus in the Myslot options panel to include it every time. `/myslot load <Profi
 - It takes effect after a `/reload`, which Myslot offers after the import. Don't change Edit Mode before reloading:
   that may undo the import.
 - It can't be imported in combat or while Edit Mode is open.
+- WoW Forever only uses a layout with the interface it was made for, gamepad or keyboard and mouse. A layout for the
+  other one is saved but not made active.
 - Layouts from another game version are imported as far as they fit. Elements your version doesn't have are left out,
   and elements with an unusable position go to their default position.
 

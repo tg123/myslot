@@ -2838,7 +2838,7 @@ do
         BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
     }
 
-    local announcePending = false
+    local announcePending           -- message to show, or nil
     local importPending = false     -- saved by MySlot, not loaded by Blizzard yet
     local replacedLayout            -- string of the "Myslot" layout the import replaced
     local writing = false
@@ -3240,7 +3240,7 @@ do
         local layouts = saveInfo and saveInfo.layouts or {}
         local index = FindMyslotLayout(layouts)
         if not index or replacedLayout and C_EditMode.ConvertLayoutInfoToString(layouts[index]) == replacedLayout then
-            announcePending = false
+            announcePending = nil
             MySlot:Print(L["Edit Mode saved its own changes before you reloaded, so the imported layout was lost. Import it again, then /reload."])
         end
     end
@@ -3332,7 +3332,16 @@ do
         end
         replacedLayout = replaced
         importPending = true
-        announcePending = true
+        -- WoW Forever has an active layout per input style, and only accepts one made
+        -- for the style in use. The game refuses silently, so look at the result.
+        local styles = Enum.InputDeviceInterfaceType
+        if C_EditMode.GetLayouts().activeLayout == index then
+            announcePending = L["Edit Mode layout saved as 'Myslot' and made active. It takes effect after you /reload; changing Edit Mode before that may undo it."]
+        elseif styles and layout.interfaceStyle == styles.Gamepad then
+            announcePending = L["Edit Mode layout saved as 'Myslot', but it is for the gamepad interface, so it can't be active now. After you /reload, you can select it in Edit Mode when using a gamepad."]
+        else
+            announcePending = L["Edit Mode layout saved as 'Myslot', but it is for keyboard and mouse, so it can't be active now. After you /reload, you can select it in Edit Mode when using keyboard and mouse."]
+        end
         return true
     end
 
@@ -3342,8 +3351,9 @@ do
         if not announcePending then
             return
         end
-        announcePending = false
-        self:Print(L["Edit Mode layout saved as 'Myslot' and made active. It takes effect after you /reload; changing Edit Mode before that may undo it."])
+        local msg = announcePending
+        announcePending = nil
+        self:Print(msg)
         if not quiet and self.ShowPopup then
             self:ShowPopup("MYSLOT_RELOAD_EDIT_MODE")
         end

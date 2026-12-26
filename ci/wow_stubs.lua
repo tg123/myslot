@@ -65,6 +65,7 @@ function Stub.reset()
     Stub.edit_event_registered = true
     Stub.edit_shown = false
     Stub.edit_save_error = nil
+    Stub.edit_style = nil        -- input style in use; layouts of the other one can't be active
 end
 
 Stub.reset()
@@ -490,6 +491,16 @@ local function EditLayoutsUpdated()
     end
 end
 
+local function ActivateEditLayout(index)
+    local layout = Stub.edit_presets[index] or Stub.edit_layouts[index - #Stub.edit_presets]
+    if Stub.edit_style and layout.interfaceStyle ~= Stub.edit_style then
+        for i, preset in ipairs(Stub.edit_presets) do
+            if preset.interfaceStyle == Stub.edit_style then index = i end
+        end
+    end
+    Stub.edit_active = index
+end
+
 C_EditMode = {
     GetEditModeDefaultLayout = function() return Stub.edit_default or 0 end,
     GetLayouts = function()
@@ -511,12 +522,12 @@ C_EditMode = {
     OnLayoutAdded = function(index, activate, imported)
         Stub.edit_calls[#Stub.edit_calls + 1] = "added"
         assert(imported == true)
-        if activate then Stub.edit_active = index end
+        if activate then ActivateEditLayout(index) end
         EditLayoutsUpdated()
     end,
     SetActiveLayout = function(index)
         Stub.edit_calls[#Stub.edit_calls + 1] = "active"
-        Stub.edit_active = index
+        ActivateEditLayout(index)
         EditLayoutsUpdated()
     end,
     ConvertLayoutInfoToString = Stub.encode_edit_layout,

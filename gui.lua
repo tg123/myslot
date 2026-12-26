@@ -428,7 +428,7 @@ Dialogs["MYSLOT_RELOAD_CHAT"] = {
 }
 
 Dialogs["MYSLOT_RELOAD_EDIT_MODE"] = {
-    text = L["The imported Edit Mode layout takes effect after you reload the UI. Reload now?"],
+    text = L["Edit Mode layout changes take effect after you reload the UI. Reload now?"],
     button1 = RELOADUI,
     button2 = L["Later"],
     OnAccept = function()

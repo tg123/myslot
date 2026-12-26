@@ -317,6 +317,22 @@ T.describe("Edit Mode layouts", function()
         T.assert.equal(0, saved.interfaceStyle)
     end))
 
+    T.it("says so when a layout for the other input style can't be made active", ci(function(stub)
+        stub.edit_style = 1
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 50))))
+        T.assert.equal(3, stub.edit_active)
+        MySlot:AnnounceEditModePending(true)
+        T.assert.is_true(printed(stub, "for keyboard and mouse"))
+        T.assert.is_false(printed(stub, "made active"))
+
+        stub.edit_style, stub.printed = 0, {}
+        local source = layout(stub, "x", 2, 50)
+        source.interfaceStyle = 1
+        T.assert.is_true((import(stub, source)))
+        MySlot:AnnounceEditModePending(true)
+        T.assert.is_true(printed(stub, "for the gamepad interface"))
+    end))
+
     T.it("rejects layouts it can't read without saving anything", ci(function(stub)
         local decode = C_EditMode.ConvertStringToLayoutInfo
         local cases = {
