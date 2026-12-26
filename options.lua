@@ -99,7 +99,7 @@ end)
 -- It shows this same page, borrowed from the Settings panel while open, and
 -- closes with B like Blizzard's gamepad windows (see the legend below it).
 win = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-win:SetSize(440, 450)
+win:SetSize(440, 480)
 win:SetPoint("CENTER")
 win:SetFrameStrata("DIALOG")
 win:SetToplevel(true)
@@ -314,6 +314,10 @@ RegEvent("ADDON_LOADED", function()
         AddClearButton(L["Remove all Click Cast Bindings"], "CLICKBINDING")
     end
 
+    if MySlot:IsChatSupported() then
+        AddClearButton(L["Remove all extra Chat Windows"], "CHAT")
+    end
+
     -- Talent loadouts are retail-only; this only removes the "Myslot" loadouts
     -- that "Apply talents" created.
     if MySlot:IsTalentStringSupported() then
@@ -358,7 +362,7 @@ local function ClearAll(what)
         ["KEYBOARD"] = true,
         ["GAMEPAD"] = true,
     })
-    MySlot:AnnounceCooldownManagerPending()
+    MySlot:AnnounceChatPending(MySlot:AnnounceCooldownManagerPending())
 end
 
 MySlot.Dialogs["MYSLOT_CONFIRM_CLEAR"] = {

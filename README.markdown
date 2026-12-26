@@ -18,6 +18,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Macros** — both account‑wide and character‑specific
 - **Key bindings** — every key bound to an action, including gamepad buttons
 - **CVars** *(opt-in)* — transfer your game settings such as auto-loot, casting, camera, nameplates, raid frames and combat text; graphics, sound and hardware settings have their own option
+- **Chat windows** *(opt-in)* — chat tabs and windows with their size, look, message types and channels, plus chat colors
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
 - **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
@@ -103,8 +104,8 @@ If combat starts while CVars are being applied, the import stops; import again a
 
 Never included: account and character identity, network and login, tracked quests and other
 per-character state, tutorial progress, client language, debugging, and which graphics, sound,
-monitor or gamepad device you use. Chat-window positions, Edit Mode layouts and modified-click casting keys are not
-CVars and are not transferred by this category.
+monitor or gamepad device you use. Edit Mode layouts and modified-click casting keys are not
+CVars and are not transferred by this category; chat windows have [their own](#chat-windows-opt-in).
 
 Unavailable, locked, secure, or read-only CVars are skipped. Settings are also skipped when the
 client does not report whether a CVar is locked or secure; if the read-only flag is not reported, a
@@ -112,6 +113,37 @@ write to a read-only CVar is reported as failed. The category is hidden when the
 are absent. Skipped and failed settings are counted, with the first few named in chat, and other
 supported settings continue to apply. Some settings take effect only after a `/reload` or game restart. Some preferences are account-wide and can affect other characters on that account.
 Myslot uses Blizzard's CVar setter rather than resetting settings or running console commands.
+
+### Chat windows *(opt-in)*
+
+Chat windows are ignored by default. Open the arrow menu beside **Export** or **Import** and uncheck
+**Chat Windows** under **IGNORE**. The changes take effect after a `/reload`, which Myslot offers after the import;
+changing chat windows before reloading may undo them.
+
+Included: each window's name, font size, background, tab order, lock and click-through state, the message types and
+standard channels (General, Trade, ...) it shows, the position and size of undocked windows, and chat colors
+with class-colored names.
+
+Importing merges with your windows:
+
+- the main window and the combat log are updated; other windows are updated when the names match exactly
+- windows you don't have are added while there are free slots (the game allows 10 windows)
+- your other windows are kept
+- chat colors apply to all windows
+
+To replace your windows instead, also check **Chat Windows** under **CLEAR before Import**
+(turn on **Allow CLEAR before Import** in the Myslot options panel first).
+`/myslot clear chat` does the same cleanup on its own. It closes every window except the main window, the combat log
+and the voice window, and moves what they showed to the main window. Chat colors are not reset.
+
+Your chat setup is part of the automatic pre-import backup when the import changes it. To go back to it, load the
+backup, uncheck **Chat Windows** under **IGNORE** and check it under **CLEAR before Import**.
+A failed chat backup stops the import even when **Force Import** is enabled.
+
+Never included: custom channels and community channels, not even their names. Your own stay in the windows they are in.
+The main window's position and size belong to Edit Mode and are not transferred.
+Chat windows can't be exported or imported in combat or where the game restricts chat, such as during encounters.
+`/myslot load <ProfileName>` does not apply chat windows.
 
 ### Share in chat
 
@@ -130,6 +162,7 @@ Links are only served for the current session and cannot be fetched during encou
 | `/myslot clear action` | Clear every action bar slot |
 | `/myslot clear macro` | Delete all macros |
 | `/myslot clear binding` | Clear all key bindings (Blizzard defaults included) |
+| `/myslot clear chat` | Close all extra chat windows and move what they showed to the main window |
 | `/myslot clear talents` | Delete the `Myslot` talent loadouts made by **Apply talents**, in every specialization *(Retail; your talents in use are kept)* |
 | `/myslot trim [N]` | Keep only the newest `N` saved profiles (default 100) and reload the UI |
 
