@@ -22,15 +22,35 @@ local function translations(locale)
     return addon.L
 end
 
--- Every L["phrase"] in the code.
+-- Comments and strings, so that neither is mistaken for the other.
+local TOKENS = {
+    "^%-%-%[(=*)%[.-%]%1%]", -- block comment
+    "^%-%-[^\n]*",           -- line comment
+    "^%[(=*)%[.-%]%1%]",     -- long string
+    "^([\"']).-%1",          -- quoted string
+}
+
+-- Every L["phrase"] in the code, except in comments.
 local function used_phrases()
     local phrases = {}
     for _, path in ipairs(SOURCES) do
         local file = assert(io.open(path, "r"))
-        for literal in file:read("*a"):gmatch('L%[(".-")%]') do
-            phrases[assert(loadstring("return " .. literal))()] = true
-        end
+        local source = file:read("*a")
         file:close()
+        -- Hide escaped quotes, which don't end a string. The length stays the same.
+        local masked = source:gsub("\\[\\\"']", "..")
+        local first = masked:find("[-%[\"']")
+        while first do
+            local last = first
+            for _, token in ipairs(TOKENS) do
+                local _, stop = masked:find(token, first)
+                if stop then last = stop break end
+            end
+            if source:sub(first - 2, first) == 'L["' and source:sub(last, last + 1) == '"]' then
+                phrases[assert(loadstring("return " .. source:sub(first, last)))()] = true
+            end
+            first = masked:find("[-%[\"']", last + 1)
+        end
     end
     return phrases
 end
