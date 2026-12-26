@@ -17,9 +17,8 @@ MySlot.L = L
 --
 local locale = GetLocale()
 
-if locale == 'enUs' then
---@localization(locale="enUS", format="lua_additive_table", same-key-is-true=true)@
-elseif locale == 'deDE' then
+-- English needs no table, a missing phrase falls back to its key.
+if locale == 'deDE' then
 --@localization(locale="deDE", format="lua_additive_table", handle-unlocalized="comment")@
 elseif locale == 'esES' then
 --@localization(locale="esES", format="lua_additive_table", handle-unlocalized="comment")@
