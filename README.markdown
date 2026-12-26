@@ -177,8 +177,10 @@ Source code lives on GitHub: <https://github.com/tg123/myslot>. Bug reports and 
 
 ### Localization
 
-Translations are welcome! Please submit them at
-<https://www.wowace.com/projects/myslot/localization>.
+Translations are welcome! They live in [locales.lua](locales.lua), one block per language: edit yours and open a pull request. The addon description is translated in the `## Notes-xxXX` lines of [Myslot.toc](Myslot.toc).
+
+- Keep every `%s` and `%d` of the English phrase, in the same order.
+- A phrase without a translation is shown in English. `lua5.1 ci/run.lua locales` lists them.
 
 ### Build your own Myslot
 

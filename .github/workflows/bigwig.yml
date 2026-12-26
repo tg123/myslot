@@ -19,7 +19,7 @@ jobs:
         CF_API_KEY: ${{ secrets.CF_API_KEY }}
         WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
 
-    # Checks what players get: translations filled in, ignored files left out.
+    # Checks what players get: version filled in, ignored files left out.
     # A release is already uploaded at this point, so there it only reports.
     - name: Check packaged addon with wowlua-ls
       continue-on-error: ${{ github.event_name != 'pull_request' }}

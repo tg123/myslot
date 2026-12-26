@@ -2849,13 +2849,13 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
         for i, profile in ipairs(exports) do
 
             if profile.name == what then
-                MySlot:Print(L["Profile to load found : " .. profile.name])
+                MySlot:Print(L["Profile to load found : %s"]:format(profile.name))
                 profileString = profile.value
             end
         end
 
         if profileString == "" then
-            MySlot:Print(L["No profile found with name " .. what])
+            MySlot:Print(L["No profile found with name %s"]:format(what))
         else
             local importMsg = MySlot:Import(profileString, { force = false })
 
