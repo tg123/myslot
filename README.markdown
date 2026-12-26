@@ -19,6 +19,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Key bindings** — every key bound to an action, including gamepad buttons
 - **CVars** *(opt-in)* — transfer your game settings such as auto-loot, casting, camera, nameplates, raid frames and combat text; graphics, sound and hardware settings have their own option
 - **Chat windows** *(opt-in)* — chat tabs and windows with their size, look, message types and channels, plus chat colors
+- **Edit Mode layout** *(opt-in)* — your active layout is imported as a character layout named "Myslot" (your own layouts are kept) and made active once you reload
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
 - **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
@@ -104,8 +105,8 @@ If combat starts while CVars are being applied, the import stops; import again a
 
 Never included: account and character identity, network and login, tracked quests and other
 per-character state, tutorial progress, client language, debugging, and which graphics, sound,
-monitor or gamepad device you use. Edit Mode layouts and modified-click casting keys are not
-CVars and are not transferred by this category; chat windows have [their own](#chat-windows-opt-in).
+monitor or gamepad device you use. Modified-click casting keys are not CVars and are not transferred by this
+category; [chat windows](#chat-windows-opt-in) and the [Edit Mode layout](#edit-mode-layout-opt-in) have their own.
 
 Unavailable, locked, secure, or read-only CVars are skipped. Settings are also skipped when the
 client does not report whether a CVar is locked or secure; if the read-only flag is not reported, a
@@ -141,9 +142,30 @@ backup, uncheck **Chat Windows** under **IGNORE** and check it under **CLEAR bef
 A failed chat backup stops the import even when **Force Import** is enabled.
 
 Never included: custom channels and community channels, not even their names. Your own stay in the windows they are in.
-The main window's position and size belong to Edit Mode and are not transferred.
+The main window's position and size belong to Edit Mode and are transferred with the
+[Edit Mode layout](#edit-mode-layout-opt-in) instead.
 Chat windows can't be exported or imported in combat or where the game restricts chat, such as during encounters.
 `/myslot load <ProfileName>` does not apply chat windows.
+
+### Edit Mode layout *(opt-in)*
+
+Edit Mode layouts are ignored by default, independently for export and import. Open the arrow menu beside
+**Export** or **Import** and uncheck **Edit Mode Layout** under **IGNORE**, or uncheck it in the default IGNORE
+menus in the Myslot options panel to include it every time. `/myslot load <ProfileName>` does not apply it.
+
+- Only the layout you are using is exported, without its name. Save your changes in Edit Mode first. A built-in
+  layout such as Modern is exported as an ordinary layout.
+- It is imported as the character layout `Myslot`, replacing the previous one, and made active. Your other layouts
+  are kept. If the character already has the maximum of 5 layouts, it is skipped with a message.
+- It takes effect after a `/reload`, which Myslot offers after the import. Don't change Edit Mode before reloading:
+  that may undo the import.
+- It can't be imported in combat or while Edit Mode is open.
+- Layouts from another game version are imported as far as they fit. Elements your version doesn't have are left out,
+  and elements with an unusable position go to their default position.
+
+The automatic pre-import backup includes your current layout when Edit Mode import is selected. Restoring it brings that
+layout back as `Myslot`; you can also just pick your own layout in Edit Mode again. The option is hidden on game
+versions without Edit Mode.
 
 ### Share in chat
 

@@ -2155,6 +2155,10 @@ function MySlot:Export(opt)
         end
     end
 
+    if opt.ignoreEditMode == false and self:IsEditModeSupported() then
+        msg.editMode = self:GetEditModeLayout()
+    end
+
     local cvarKinds = self:GetCVarKinds(opt)
     if cvarKinds then
         msg.cvar = self:GetCVars(cvarKinds, opt.backupCVars)
@@ -2297,6 +2301,7 @@ function MySlot:Import(text, opt)
         and IsEmptyTable(msg.cvar)
         and self:IsEmptyChat(msg.chat)
         and IsEmptyTable(msg.petslot)
+        and msg.editMode == nil
         and (msg.cooldownManager == nil or msg.cooldownManager == "") and not force then
         MySlot:Print(L["Nothing to import"])
         return
@@ -2813,6 +2818,539 @@ function MySlot:AnnounceCooldownManagerPending()
     end
     return true
 end
+
+-- {{{ Edit Mode
+-- Like the Cooldown Manager above, Blizzard's Edit Mode keeps its live state in plain
+-- Lua tables, so MySlot never writes EditModeManagerFrame or anything it holds. The
+-- active layout is exported as Blizzard's own layout string. An import builds a new
+-- layout on private tables, saves it through C_EditMode as the character layout
+-- "Myslot" and makes it active; Blizzard loads it untainted on the next /reload.
+do
+    local LAYOUT_NAME = "Myslot"
+    local LAYOUTS_UPDATED = "EDIT_MODE_LAYOUTS_UPDATED"
+    -- A string holding every element is a few KB; offsets beyond this are off any screen.
+    local MAX_STRING_LENGTH = 50000
+    local MAX_OFFSET = 10000
+    local MAX_SETTING = 10000
+    local POINTS = {
+        TOPLEFT = true, TOP = true, TOPRIGHT = true,
+        LEFT = true, CENTER = true, RIGHT = true,
+        BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+    }
+
+    local announcePending = false
+    local importPending = false     -- saved by MySlot, not loaded by Blizzard yet
+    local replacedLayout            -- string of the "Myslot" layout the import replaced
+    local writing = false
+    local hookInstalled = false
+
+    local function CopyDeep(value)
+        if type(value) ~= "table" then
+            return value
+        end
+        local copy = {}
+        for k, v in pairs(value) do
+            copy[k] = CopyDeep(v)
+        end
+        return copy
+    end
+
+    local function IsNumberWithin(value, low, high)
+        -- NaN fails both comparisons.
+        return type(value) == "number" and value >= low and value <= high
+    end
+
+    -- Element numbers differ between game versions, their names don't.
+    local function SystemName(id)
+        for name, value in pairs(Enum.EditModeSystem) do
+            if value == id then
+                return name
+            end
+        end
+    end
+
+    local function SystemKey(info)
+        return info.system .. ":" .. (info.systemIndex or 0)
+    end
+
+    -- Retail expansions share one Edit Mode; each Classic expansion has its own, and
+    -- WoW Forever (1.60) isn't Classic Era (1.15).
+    local function GameFamily(interface)
+        interface = interface or 0
+        if interface >= 100000 then
+            return "retail"
+        elseif interface >= 16000 and interface < 20000 then
+            return "forever"
+        end
+        return math.floor(interface / 10000)
+    end
+
+    local function GetPresets()
+        return EditModePresetLayoutManager:GetCopyOfPresetLayouts()
+    end
+
+    -- Presets followed by the saved layouts: the list C_EditMode indexes refer to.
+    local function GetAllLayouts()
+        local list = GetPresets()
+        local numPresets = #list
+        local saved = C_EditMode.GetLayouts()
+        for _, layout in ipairs(saved.layouts) do
+            list[#list + 1] = layout
+        end
+        return list, numPresets, saved.activeLayout
+    end
+
+    local function FindMyslotLayout(layouts)
+        for i, layout in ipairs(layouts) do
+            if layout.layoutType == Enum.EditModeLayoutType.Character and layout.layoutName == LAYOUT_NAME then
+                return i
+            end
+        end
+    end
+
+    function MySlot:IsEditModeSupported()
+        return C_EditMode
+            and C_EditMode.GetLayouts
+            and C_EditMode.SaveLayouts
+            and C_EditMode.SetActiveLayout
+            and C_EditMode.OnLayoutAdded
+            and C_EditMode.ConvertLayoutInfoToString
+            and C_EditMode.ConvertStringToLayoutInfo
+            and EditModeManagerFrame
+            and EditModePresetLayoutManager
+            and EditModePresetLayoutManager.GetCopyOfPresetLayouts
+            and Enum and Enum.EditModeSystem and Enum.EditModeLayoutType
+            and true
+            or false
+    end
+
+    -- The active layout, or nil after telling the user it can't be read.
+    function MySlot:GetEditModeLayout()
+        local ok, entry = pcall(function()
+            local list, _, active = GetAllLayouts()
+            local layout = list[active]
+            -- A preset is exported as an ordinary layout; the user's name for it isn't.
+            layout.layoutName = LAYOUT_NAME
+            layout.layoutType = Enum.EditModeLayoutType.Character
+
+            local result = _MySlot.EditMode()
+            result.layout = C_EditMode.ConvertLayoutInfoToString(layout)
+            result.interface = select(4, GetBuildInfo())
+            local systems, seen = {}, {}
+            for _, info in ipairs(layout.systems) do
+                local name = not seen[info.system] and SystemName(info.system)
+                if name then
+                    seen[info.system] = true
+                    local system = _MySlot.EditModeSystem()
+                    system.id = info.system
+                    system.name = name
+                    systems[#systems + 1] = system
+                end
+            end
+            result.system = systems
+            return result.layout ~= "" and result or nil
+        end)
+        if not (ok and entry) then
+            self:Print(L["Could not read the Edit Mode layout"])
+            return nil
+        end
+        return entry
+    end
+
+    -- Every element of this game at its default, on private tables. Returns the
+    -- elements, a map of their keys, and the interface style they belong to.
+    local function CreateDefaultSystems(interfaceStyle)
+        local presets = GetPresets()
+        local layouts = Enum.EditModePresetLayouts
+        local styles = Enum.InputDeviceInterfaceType
+        local function FindPreset(index)
+            for _, preset in ipairs(presets) do
+                if index and preset.layoutIndex == index then
+                    return preset
+                end
+            end
+        end
+
+        -- As Blizzard reconciles layouts: against the gamepad preset for gamepad
+        -- layouts and the modern one for all others.
+        local base = styles and interfaceStyle == styles.Gamepad and FindPreset(layouts.Gamepad)
+        if base then
+            interfaceStyle = styles.Gamepad
+        else
+            base = FindPreset(layouts.Modern) or presets[1]
+            interfaceStyle = styles and styles.Mkb or nil
+        end
+
+        local byKey = {}
+        for _, info in ipairs(base.systems) do
+            byKey[SystemKey(info)] = info
+        end
+
+        -- Default positions come from the game's default preset, which isn't the
+        -- modern one on Classic (the only clients with this constant).
+        ---@diagnostic disable-next-line: undefined-field
+        local constants = _G.Constants and _G.Constants.EditModeLayoutConsts
+        local default = C_EditMode.GetEditModeDefaultLayout and C_EditMode.GetEditModeDefaultLayout()
+            or constants and constants.EditModeDefaultLayout
+        default = base.layoutIndex ~= layouts.Gamepad and FindPreset(default)
+        if default and default ~= base then
+            for _, info in ipairs(default.systems) do
+                local target = byKey[SystemKey(info)]
+                if target then
+                    target.anchorInfo = CopyDeep(info.anchorInfo)
+                    target.anchorInfo2 = CopyDeep(info.anchorInfo2)
+                    target.isInDefaultPosition = info.isInDefaultPosition
+                    local values = {}
+                    for _, setting in ipairs(info.settings) do
+                        values[setting.setting] = setting.value
+                    end
+                    for _, setting in ipairs(target.settings) do
+                        if values[setting.setting] ~= nil then
+                            setting.value = values[setting.setting]
+                        end
+                    end
+                end
+            end
+        end
+
+        return base.systems, byKey, interfaceStyle
+    end
+
+    -- Frames a layout may anchor an element to: other elements for every element
+    -- (frame name -> element key), and the frames this game's presets use for it.
+    local function GetAnchorFrames()
+        local elements, extra = {}, {}
+        for _, frame in ipairs(EditModeManagerFrame.registeredSystemFrames or {}) do
+            local name = frame.system and frame.GetName and frame:GetName()
+            if name then
+                elements[name] = SystemKey(frame)
+            end
+        end
+        for _, preset in ipairs(GetPresets()) do
+            for _, info in ipairs(preset.systems) do
+                extra[info.system] = extra[info.system] or {}
+                for _, anchor in pairs({ info.anchorInfo, info.anchorInfo2 }) do
+                    if anchor.relativeTo then
+                        extra[info.system][anchor.relativeTo] = true
+                    end
+                end
+            end
+        end
+        return elements, extra
+    end
+
+    -- Blizzard passes anchors straight to SetPoint, so a bad one would raise an error
+    -- in its code at every login.
+    local function IsValidAnchor(anchor, system, elements, extra)
+        if type(anchor) ~= "table" then
+            return false
+        end
+        local relativeTo = anchor.relativeTo
+        return POINTS[anchor.point] and POINTS[anchor.relativePoint]
+            and IsNumberWithin(anchor.offsetX, -MAX_OFFSET, MAX_OFFSET)
+            and IsNumberWithin(anchor.offsetY, -MAX_OFFSET, MAX_OFFSET)
+            and type(relativeTo) == "string"
+            and (relativeTo == "UIParent" or elements[relativeTo] or extra[system] and extra[system][relativeTo])
+            and type(_G[relativeTo]) == "table"
+            and true or false
+    end
+
+    local function IsValidSetting(system, setting, value)
+        if not IsNumberWithin(value, -MAX_SETTING, MAX_SETTING) then
+            return false
+        end
+        local manager = EditModeSettingDisplayInfoManager
+        local info = manager and manager.displayInfoMap and manager.displayInfoMap[system]
+        info = info and info[setting]
+        local kinds = Enum.EditModeSettingDisplayType
+        if not (info and kinds) then
+            return true
+        end
+        if info.type == kinds.Checkbox then
+            return value == 0 or value == 1
+        elseif info.type == kinds.Dropdown and info.options then
+            for _, option in ipairs(info.options) do
+                if option.value == value then
+                    return true
+                end
+            end
+            return false
+        end
+        -- Blizzard clamps sliders itself.
+        return true
+    end
+
+    -- An element anchored, through others, to itself. Returns the keys in the loop.
+    local function FindAnchorLoop(systems, elements)
+        local byKey, state = {}, {}
+        for _, info in ipairs(systems) do
+            byKey[SystemKey(info)] = info
+        end
+
+        local path = {}
+        local function Visit(key)
+            if state[key] == "done" or not byKey[key] then
+                return nil
+            end
+            path[#path + 1] = key
+            if state[key] == "open" then
+                local loop, i = {}, #path - 1
+                repeat
+                    loop[#loop + 1] = path[i]
+                    i = i - 1
+                until loop[#loop] == key
+                return loop
+            end
+            state[key] = "open"
+            for _, anchor in pairs({ byKey[key].anchorInfo, byKey[key].anchorInfo2 }) do
+                local target = elements[anchor.relativeTo]
+                local loop = target and Visit(target)
+                if loop then
+                    return loop
+                end
+            end
+            state[key] = "done"
+            path[#path] = nil
+        end
+
+        for _, info in ipairs(systems) do
+            local loop = Visit(SystemKey(info))
+            if loop then
+                return loop
+            end
+        end
+    end
+
+    -- Turns an exported layout into one this client can use, starting from this
+    -- game's defaults and taking over only what is known and valid here. Returns the
+    -- layout and how many elements didn't fit, or nil when it can't be read.
+    local function BuildLayout(entry)
+        if type(entry.layout) ~= "string" or #entry.layout > MAX_STRING_LENGTH then
+            return nil
+        end
+        local source = C_EditMode.ConvertStringToLayoutInfo(entry.layout)
+        if type(source) ~= "table" or type(source.systems) ~= "table" or #source.systems == 0 then
+            return nil
+        end
+
+        local sameGame = GameFamily(entry.interface) == GameFamily((select(4, GetBuildInfo())))
+        local names = {}
+        for _, system in ipairs(entry.system or {}) do
+            if system.id and system.name then
+                names[system.id] = system.name
+            end
+        end
+
+        local systems, byKey, interfaceStyle = CreateDefaultSystems(source.interfaceStyle)
+        local elements, extra = GetAnchorFrames()
+        local defaults, seen, reset = {}, {}, {}
+        local unknown = 0
+        local function ResetPosition(key)
+            local info = byKey[key]
+            info.anchorInfo = CopyDeep(defaults[key].anchorInfo)
+            info.anchorInfo2 = CopyDeep(defaults[key].anchorInfo2)
+            info.isInDefaultPosition = true
+        end
+        for key, info in pairs(byKey) do
+            defaults[key] = CopyDeep(info)
+        end
+
+        for _, info in ipairs(source.systems) do
+            local name = names[info.system]
+            local system
+            if name then
+                system = Enum.EditModeSystem[name]
+            elseif sameGame then
+                system = info.system
+            end
+            local key = system and SystemKey({ system = system, systemIndex = info.systemIndex })
+            local target = key and byKey[key]
+            if not target then
+                unknown = unknown + 1
+            elseif not seen[key] then
+                seen[key] = true
+
+                local values = {}
+                for _, setting in ipairs(info.settings or {}) do
+                    values[setting.setting] = setting.value
+                end
+                for _, setting in ipairs(target.settings) do
+                    local value = values[setting.setting]
+                    if value ~= nil and IsValidSetting(system, setting.setting, value) then
+                        setting.value = value
+                    end
+                end
+
+                if info.isInDefaultPosition and not sameGame then
+                    ResetPosition(key)
+                elseif IsValidAnchor(info.anchorInfo, system, elements, extra) then
+                    target.anchorInfo = CopyDeep(info.anchorInfo)
+                    target.anchorInfo2 = IsValidAnchor(info.anchorInfo2, system, elements, extra)
+                        and CopyDeep(info.anchorInfo2) or nil
+                    target.isInDefaultPosition = info.isInDefaultPosition and true or false
+                else
+                    ResetPosition(key)
+                    reset[key] = true
+                end
+            end
+        end
+
+        if next(seen) == nil then
+            return nil
+        end
+
+        -- Each round puts at least one more element at its default, or gives up.
+        local placed = CopyDeep(seen)
+        local loop = FindAnchorLoop(systems, elements)
+        while loop do
+            local changed = false
+            for _, key in ipairs(loop) do
+                if placed[key] then
+                    placed[key] = nil
+                    ResetPosition(key)
+                    reset[key] = true
+                    changed = true
+                end
+            end
+            if not changed then
+                return nil
+            end
+            loop = FindAnchorLoop(systems, elements)
+        end
+
+        for _ in pairs(reset) do
+            unknown = unknown + 1
+        end
+        return {
+            layoutName = LAYOUT_NAME,
+            layoutType = Enum.EditModeLayoutType.Character,
+            interfaceStyle = interfaceStyle,
+            systems = systems,
+        }, unknown
+    end
+
+    -- Runs after every C_EditMode.SaveLayouts call, including Blizzard's own. Its
+    -- manager may still hold the layouts from before the import and save them over it.
+    local function OnLayoutsSaved(saveInfo)
+        if writing or not importPending then
+            return
+        end
+        importPending = false
+
+        local layouts = saveInfo and saveInfo.layouts or {}
+        local index = FindMyslotLayout(layouts)
+        if not index or replacedLayout and C_EditMode.ConvertLayoutInfoToString(layouts[index]) == replacedLayout then
+            announcePending = false
+            MySlot:Print(L["Edit Mode saved its own changes before you reloaded, so the imported layout was lost. Import it again, then /reload."])
+        end
+    end
+
+    -- Blizzard's manager must not handle the update inside our call: it would keep
+    -- what it reads as tainted data until /reload.
+    local function WithManagerPaused(fn)
+        local manager = EditModeManagerFrame
+        local wasRegistered = manager:IsEventRegistered(LAYOUTS_UPDATED)
+        if wasRegistered then
+            manager:UnregisterEvent(LAYOUTS_UPDATED)
+        end
+        writing = true
+        local ok, err = pcall(fn)
+        writing = false
+        if wasRegistered then
+            manager:RegisterEvent(LAYOUTS_UPDATED)
+        end
+        return ok, err
+    end
+
+    -- Imports an exported layout as the active character layout "Myslot", replacing
+    -- an earlier one. Takes effect on the next /reload.
+    function MySlot:ImportEditModeLayout(entry)
+        if InCombatLockdown() then
+            self:Print(L["The Edit Mode layout can't be imported in combat."])
+            return false
+        end
+        -- Unsaved changes there would be saved over the import, or lost.
+        if EditModeManagerFrame:IsShown() then
+            self:Print(L["Close Edit Mode and import again to import the Edit Mode layout."])
+            return false
+        end
+
+        local ok, layout, misfits = pcall(BuildLayout, entry)
+        if not (ok and layout) then
+            self:Print(L["The profile's Edit Mode layout can't be used in this game version."])
+            return false
+        end
+
+        local list, _, active = GetAllLayouts()
+        local index = FindMyslotLayout(list)
+        local replaced = index and C_EditMode.ConvertLayoutInfoToString(list[index]) or nil
+        if index then
+            list[index] = layout
+        else
+            local limit = _G.Constants and _G.Constants.EditModeConsts
+                and _G.Constants.EditModeConsts.EditModeMaxLayoutsPerType or 5
+            local count = 0
+            for _, other in ipairs(list) do
+                if other.layoutType == Enum.EditModeLayoutType.Character then
+                    count = count + 1
+                end
+            end
+            if count >= limit then
+                self:Print(L["Skipped the Edit Mode layout: this character already has the maximum number of layouts (%d). Delete one in Edit Mode, then import again."]:format(limit))
+                return false
+            end
+        end
+
+        if not hookInstalled and hooksecurefunc then
+            hooksecurefunc(C_EditMode, "SaveLayouts", OnLayoutsSaved)
+            hookInstalled = true
+        end
+
+        local err
+        ok, err = WithManagerPaused(function()
+            if index then
+                C_EditMode.SaveLayouts({ layouts = list, activeLayout = active })
+            else
+                -- Character layouts come after the account ones, as in Blizzard's
+                -- MakeNewLayout, which also leaves activeLayout to OnLayoutAdded.
+                index = #list + 1
+                list[index] = layout
+                C_EditMode.SaveLayouts({ layouts = list, activeLayout = active })
+                C_EditMode.OnLayoutAdded(index, true, true)
+            end
+            if C_EditMode.GetLayouts().activeLayout ~= index then
+                C_EditMode.SetActiveLayout(index)
+            end
+        end)
+        if not ok then
+            self:Print(L["Could not save the Edit Mode layout: %s"]:format(tostring(err)))
+            return false
+        end
+
+        if misfits > 0 then
+            self:Print(L["%d Edit Mode element(s) of the profile don't fit this game version and were left at their default."]:format(misfits))
+        end
+        replacedLayout = replaced
+        importPending = true
+        announcePending = true
+        return true
+    end
+
+    -- Tells the user once that the imported layout needs a reload. quiet: another
+    -- reload prompt is already open. Returns true when there was something to tell.
+    function MySlot:AnnounceEditModePending(quiet)
+        if not announcePending then
+            return
+        end
+        announcePending = false
+        self:Print(L["Edit Mode layout saved as 'Myslot' and made active. It takes effect after you /reload; changing Edit Mode before that may undo it."])
+        if not quiet and self.ShowPopup then
+            self:ShowPopup("MYSLOT_RELOAD_EDIT_MODE")
+        end
+        return true
+    end
+end
+-- }}}
 
 -- Cooldown Manager (Cooldown Viewer) is retail-only in practice. Its
 -- Blizzard_CooldownViewer addon carries "## AllowLoadGameType: standard", so it
@@ -3408,6 +3946,11 @@ function MySlot:RecoverData(msg, opt)
     end
 
 
+    if opt.actionOpt.ignoreEditMode == false and msg.editMode and self:IsEditModeSupported() then
+        self:ImportEditModeLayout(msg.editMode)
+    end
+
+
     if not opt.actionOpt.ignoreClickBindings and not IsEmptyTable(msg.clickBinding)
         and self:IsClickBindingSupported() then
         -- Enum.ClickBindingType.Macro; macros are referenced by index, which the
@@ -3451,8 +3994,9 @@ function MySlot:RecoverData(msg, opt)
     else
         MySlot:Print(L["All slots were restored"])
     end
-    -- The layout is already saved at this point, even when the CVars were stopped.
+    -- The layouts are already saved at this point, even when the CVars were stopped.
     local prompted = MySlot:AnnounceCooldownManagerPending()
+    prompted = MySlot:AnnounceEditModePending(prompted) or prompted
     MySlot:AnnounceChatPending(prompted)
 end
 

@@ -427,6 +427,15 @@ Dialogs["MYSLOT_RELOAD_CHAT"] = {
     end,
 }
 
+Dialogs["MYSLOT_RELOAD_EDIT_MODE"] = {
+    text = L["The imported Edit Mode layout takes effect after you reload the UI. Reload now?"],
+    button1 = RELOADUI,
+    button2 = L["Later"],
+    OnAccept = function()
+        C_UI.Reload()
+    end,
+}
+
 Dialogs["MYSLOT_COOLDOWN_APPLY_NOW"] = {
     text = L["To apply your current specialization's Cooldown Manager layout now: copy the text below (Ctrl+C), open the Cooldown Manager (/cdm), choose Import Layout from its settings menu, paste it, name it, then select it and click Save. Otherwise the whole imported layout takes effect the next time you log in or /reload."],
     button1 = CLOSE,
@@ -702,6 +711,11 @@ local function CreateSettingMenu(opt, onChanged)
 
     opt.ignoreClickBindings = opt.ignoreClickBindings or false
 
+    -- Edit Mode is opt-in too: an import changes where everything is on screen.
+    if opt.ignoreEditMode == nil then
+        opt.ignoreEditMode = true
+    end
+
     -- CVars are opt-in: ignored unless a saved default or the user unticks it.
     if opt.ignoreCVars == nil then
         opt.ignoreCVars = true
@@ -961,6 +975,19 @@ local function CreateSettingMenu(opt, onChanged)
             end,
         }, -- 6
         {
+            text = L["Edit Mode Layout"],
+            notCheckable = false,
+            isNotRadio = true,
+            keepShownOnClick = true,
+            func = function()
+                opt.ignoreEditMode = not opt.ignoreEditMode
+                if onChanged then onChanged("ignoreEditMode") end
+            end,
+            checked = function()
+                return opt.ignoreEditMode
+            end,
+        },
+        {
             text = L["CVars"],
             notCheckable = false,
             isNotRadio = true,
@@ -1010,6 +1037,9 @@ local function CreateSettingMenu(opt, onChanged)
     end
     if not MySlot:IsClickBindingSupported() then
         unsupported[L["Click Cast Bindings"]] = true
+    end
+    if not MySlot:IsEditModeSupported() then
+        unsupported[L["Edit Mode Layout"]] = true
     end
     if not MySlot:IsCVarSupported() then
         unsupported[L["CVars"]] = true
@@ -1075,6 +1105,10 @@ local function AllSettingMenuIgnored(opt)
     end
 
     if MySlot:IsClickBindingSupported() and not opt.ignoreClickBindings then
+        return false
+    end
+
+    if MySlot:IsEditModeSupported() and opt.ignoreEditMode == false then
         return false
     end
 
@@ -1620,15 +1654,16 @@ function MySlot:ApplyIgnoreDefaults(kind, key, subkey)
 end
 
 -- Entries for the "CLEAR before Import" section. Pet Action Bar, Cooldown Manager,
--- CVars and Chat Windows have no per-category clear here (pet isn't supported yet;
--- cooldown and chat are offered as explicit "Remove all" entries below), so drop
--- them by identity rather than by position to stay robust against any future
--- change to CreateSettingMenu's entry order.
+-- Edit Mode, CVars and Chat Windows have no per-category clear here (pet isn't
+-- supported yet; cooldown and chat are offered as explicit "Remove all" entries
+-- below), so drop them by identity rather than by position to stay robust against
+-- any future change to CreateSettingMenu's entry order.
 local function CreateClearMenu(opt, onChanged)
     local menu = CreateSettingMenu(opt, onChanged)
     local excluded = {
         [PET .. " " .. ACTIONBARS_LABEL] = true,
         [L["Cooldown Manager"]] = true,
+        [L["Edit Mode Layout"]] = true,
         [L["CVars"]] = true,
         [L["CVars (graphics, sound, hardware)"]] = true,
         [L["Chat Windows"]] = true,

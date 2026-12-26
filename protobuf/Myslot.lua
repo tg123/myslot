@@ -18,6 +18,8 @@ local t = {
    {53},
    {59},
    {75},
+   {82},
+   {87},
    ["Bind"]={6},
    ["Slot"]={4},
    ["Macro"]={5},
@@ -28,6 +30,8 @@ local t = {
    ["Chat"]={53},
    ["ChatWindow"]={59},
    ["ChatColor"]={75},
+   ["EditMode"]={82},
+   ["EditModeSystem"]={87},
 },
 -- Table: {3}
 {
@@ -70,6 +74,7 @@ local t = {
    {40},
    {48},
    {52},
+   {81},
    {19},
    {20},
    ["ver"]={19},
@@ -82,6 +87,7 @@ local t = {
    ["clickBinding"]={40},
    ["cvar"]={48},
    ["chat"]={52},
+   ["editMode"]={81},
 },
 -- Table: {9}
 {
@@ -703,6 +709,82 @@ local t = {
    [".type"]="field",
    ["rule"]="optional",
    ["tag"]=4,
+},
+-- Table: {81}
+{
+   ["ftype"]="EditMode",
+   ["name"]="editMode",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=9,
+},
+-- Table: {82}
+{
+   ["fields"]={83},
+   ["name"]="EditMode",
+   [".type"]="message",
+},
+-- Table: {83}
+{
+   {84},
+   {85},
+   {86},
+   ["layout"]={84},
+   ["interface"]={85},
+   ["system"]={86},
+},
+-- Table: {84}
+{
+   ["ftype"]="string",
+   ["name"]="layout",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=1,
+},
+-- Table: {85}
+{
+   ["ftype"]="uint32",
+   ["name"]="interface",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=2,
+},
+-- Table: {86}
+{
+   ["ftype"]="EditModeSystem",
+   ["name"]="system",
+   [".type"]="field",
+   ["rule"]="repeated",
+   ["tag"]=3,
+},
+-- Table: {87}
+{
+   ["fields"]={88},
+   ["name"]="EditModeSystem",
+   [".type"]="message",
+},
+-- Table: {88}
+{
+   {89},
+   {90},
+   ["id"]={89},
+   ["name"]={90},
+},
+-- Table: {89}
+{
+   ["ftype"]="uint32",
+   ["name"]="id",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=1,
+},
+-- Table: {90}
+{
+   ["ftype"]="string",
+   ["name"]="name",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=2,
 },
 }
    local function loadast()
