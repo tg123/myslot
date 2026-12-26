@@ -62,6 +62,7 @@ function Stub.reset()
     Stub.edit_presets = Stub.default_edit_presets and Stub.default_edit_presets() or {}
     Stub.edit_calls = {}         -- C_EditMode writes, in order
     Stub.edit_manager_updates = 0  -- updates Blizzard's manager handled
+    Stub.edit_manager_info = { layouts = {}, activeLayout = 1 }  -- the layouts it holds
     Stub.edit_event_registered = true
     Stub.edit_shown = false
     Stub.edit_save_error = nil
@@ -439,7 +440,10 @@ for _, frameName in ipairs({
 end
 
 -- --- Edit Mode -------------------------------------------------------------
-Enum.EditModeSystem = { ActionBar = 0, CastBar = 1, Minimap = 2, LossOfControl = 28 }
+Enum.EditModeSystem = { ActionBar = 0, CastBar = 1, Minimap = 2, UnitFrame = 3, ChatFrame = 8, LossOfControl = 28 }
+Enum.EditModeUnitFrameSystemIndices = { Player = 1 }
+Enum.EditModeCastBarSetting = { LockToPlayerFrame = 1 }
+Enum.EditModeUnitFrameSetting = { CastBarUnderneath = 1 }
 Enum.EditModeLayoutType = { Preset = 0, Account = 1, Character = 2, Override = 3 }
 Enum.EditModePresetLayouts = { Modern = 0, Classic = 1, Gamepad = 2 }
 Enum.EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 }
@@ -465,9 +469,12 @@ function Stub.default_edit_presets()
             systems = {
                 EditSystem(0, 1, "UIParent", x, { [0] = 0, [3] = 5 }),
                 EditSystem(0, 2, "MainBar", x, { [0] = 0, [3] = 5 }),
-                EditSystem(1, nil, "UIParent", x, { [0] = 1 }),
+                EditSystem(1, nil, "UIParent", x, { [0] = 1, [1] = 0 }),
                 EditSystem(2, nil, "MinimapContainer", x, { [0] = 0 }),
                 EditSystem(28, nil, "UIParent", x, { [0] = 7 }),
+                EditSystem(3, 1, "UIParent", x, { [1] = 0 }),
+                -- Width 430 and height 170, as hundreds and the rest.
+                EditSystem(8, nil, "UIParent", x, { [0] = 4, [1] = 30, [2] = 1, [3] = 70 }),
             },
         }
     end
@@ -488,6 +495,7 @@ end
 local function EditLayoutsUpdated()
     if Stub.edit_event_registered then
         Stub.edit_manager_updates = Stub.edit_manager_updates + 1
+        Stub.edit_manager_info = C_EditMode.GetLayouts()
     end
 end
 
@@ -544,7 +552,18 @@ EditModeSettingDisplayInfoManager = Untouchable("EditModeSettingDisplayInfoManag
             [0] = { type = 0, options = { { value = 0 }, { value = 1 } } },
             [3] = { type = 2, minValue = 50, maxValue = 200 },
         },
-        [1] = { [0] = { type = 1 } },
+        [1] = { [0] = { type = 1 }, [1] = { type = 1 } },
+        [3] = { [1] = { type = 1 } },
+        [8] = {
+            [4] = {
+                type = 2, minValue = 250, maxValue = 800, isCompositeNumberSetting = true,
+                compositeNumberHundredsSetting = 0, compositeNumberTensAndOnesSetting = 1,
+            },
+            [5] = {
+                type = 2, minValue = 120, maxValue = 800, isCompositeNumberSetting = true,
+                compositeNumberHundredsSetting = 2, compositeNumberTensAndOnesSetting = 3,
+            },
+        },
     },
 })
 
@@ -559,7 +578,7 @@ local function EditFrame(name, system, systemIndex)
 end
 
 -- The live manager: read-only, except for pausing its event (#130, #133).
-EditModeManagerFrame = Untouchable("EditModeManagerFrame", {
+EditModeManagerFrame = Untouchable("EditModeManagerFrame", setmetatable({
     IsShown = function() return Stub.edit_shown end,
     IsEventRegistered = function() return Stub.edit_event_registered end,
     RegisterEvent = function() Stub.edit_event_registered = true end,
@@ -567,8 +586,13 @@ EditModeManagerFrame = Untouchable("EditModeManagerFrame", {
     registeredSystemFrames = {
         EditFrame("MainBar", 0, 1), EditFrame("SecondBar", 0, 2), EditFrame("CastBar", 1),
         EditFrame("MinimapCluster", 2), EditFrame("LossOfControlFrame", 28),
+        EditFrame("PlayerFrame", 3, 1), EditFrame("ChatFrame1", 8),
     },
-})
+}, {
+    __index = function(_, key)
+        if key == "layoutInfo" then return Stub.edit_manager_info end
+    end,
+}))
 
 -- --- Click Cast Bindings ---------------------------------------------------
 -- Profile passthrough: Export reads the vector, Import writes it back.

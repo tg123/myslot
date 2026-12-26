@@ -211,7 +211,7 @@ T.describe("Edit Mode layouts", function()
 
         T.assert.is_true(MySlot:ImportEditModeLayout(entry))
         local saved = stub.edit_layouts[1]
-        T.assert.equal(5, #saved.systems)
+        T.assert.equal(7, #saved.systems)
         T.assert.equal(20, find(saved, 1).anchorInfo.offsetX)
         T.assert.equal(50, find(saved, 0, 1).anchorInfo.offsetX)
         T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
@@ -288,6 +288,83 @@ T.describe("Edit Mode layouts", function()
         T.assert.equal("LossOfControlFrame", find(saved, 1).anchorInfo.relativeTo)
     end))
 
+    T.it("breaks loops through a cast bar locked to the player frame", ci(function(stub)
+        -- Either element's setting locks the cast bar.
+        for _, locked in ipairs({ { 1 }, { 3, 1 } }) do
+            local source = layout(stub, "x", 2, 50)
+            find(source, locked[1], locked[2]).settings = { { setting = 1, value = 1 } }
+            find(source, 3, 1).anchorInfo.relativeTo = "CastBar"
+            stub.printed = {}
+            local ok, saved = import(stub, source)
+            T.assert.is_true(ok)
+            T.assert.equal("UIParent", find(saved, 3, 1).anchorInfo.relativeTo)
+            T.assert.equal(0, setting(find(saved, 1), 1))
+            T.assert.equal(0, setting(find(saved, 3, 1), 1))
+            T.assert.is_true(printed(stub, "2 Edit Mode element(s)"))
+        end
+
+        -- An unlocked cast bar isn't tied to the player frame.
+        local source = layout(stub, "x", 2, 50)
+        find(source, 3, 1).anchorInfo.relativeTo = "CastBar"
+        local _, saved = import(stub, source)
+        T.assert.equal("CastBar", find(saved, 3, 1).anchorInfo.relativeTo)
+    end))
+
+    T.it("keeps the cast bar locked when the lock isn't part of a loop", ci(function(stub)
+        -- No loop, an unusable saved anchor, and a loop through the saved anchor only.
+        for _, relativeTo in ipairs({ "UIParent", "NoSuchFrame", "LossOfControlFrame" }) do
+            local source = layout(stub, "x", 2, 50)
+            for _, info in ipairs({ find(source, 1), find(source, 3, 1) }) do
+                info.settings = { { setting = 1, value = 1 } }
+            end
+            find(source, 1).anchorInfo.relativeTo = relativeTo
+            find(source, 28).anchorInfo.relativeTo = "CastBar"
+            local ok, saved = import(stub, source)
+            T.assert.is_true(ok)
+            T.assert.equal(1, setting(find(saved, 1), 1), relativeTo)
+            T.assert.equal(1, setting(find(saved, 3, 1), 1), relativeTo)
+            T.assert.equal(50, find(saved, 3, 1).anchorInfo.offsetX)
+        end
+    end))
+
+    T.it("keeps the default for chat sizes outside Blizzard's limits", ci(function(stub)
+        -- Width and height as hundreds and the rest, then the saved result.
+        local cases = {
+            { { 0, 0, 0, 0 }, { 4, 30, 1, 70 } },
+            { { 2, 49, 1, 19 }, { 4, 30, 1, 70 } },
+            { { 8, 1, 9, 0 }, { 4, 30, 1, 70 } },
+            { { 0, 0, 3, 5 }, { 4, 30, 3, 5 } },
+            { { 2, 50, 8, 0 }, { 2, 50, 8, 0 } },
+        }
+        for _, case in ipairs(cases) do
+            local source = layout(stub, "x", 2, 50)
+            for _, entry in ipairs(find(source, 8).settings) do
+                entry.value = case[1][entry.setting + 1]
+            end
+            local _, saved = import(stub, source)
+            for i, value in ipairs(case[2]) do
+                T.assert.equal(value, setting(find(saved, 8), i - 1))
+            end
+        end
+    end))
+
+    T.it("resets an element whose second anchor is unusable", ci(function(stub)
+        local source = layout(stub, "x", 2, 50)
+        local second = { point = "TOP", relativeTo = "UIParent", relativePoint = "TOP", offsetX = 7, offsetY = 0 }
+        find(source, 28).anchorInfo2 = second
+        local _, saved = import(stub, source)
+        T.assert.equal(50, find(saved, 28).anchorInfo.offsetX)
+        T.assert.equal(7, find(saved, 28).anchorInfo2.offsetX)
+        T.assert.is_false(printed(stub, "don't fit"))
+
+        second.relativeTo = "NoSuchFrame"
+        _, saved = import(stub, source)
+        T.assert.equal(10, find(saved, 28).anchorInfo.offsetX)
+        T.assert.equal(nil, find(saved, 28).anchorInfo2)
+        T.assert.is_true(find(saved, 28).isInDefaultPosition)
+        T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
+    end))
+
     T.it("takes over valid settings only", ci(function(stub)
         local source = layout(stub, "x", 2, 50)
         find(source, 0, 1).settings = {
@@ -355,15 +432,46 @@ T.describe("Edit Mode layouts", function()
 
     T.it("tells the user when Blizzard saves its old layouts over the import", ci(function(stub)
         stub.edit_layouts = { layout(stub, "Myslot", 2, 1) }
-        local stale = C_EditMode.GetLayouts()
+        stub.edit_manager_info = C_EditMode.GetLayouts()
         T.assert.is_true((import(stub, layout(stub, "x", 2, 99))))
-        C_EditMode.SaveLayouts(stale)
-        T.assert.is_true(printed(stub, "was lost"))
-
-        -- Saving after the manager has read the import is fine.
-        stub.printed = {}
-        T.assert.is_true((import(stub, layout(stub, "x", 2, 99))))
+        -- Another addon's save keeps the import, but Blizzard's manager is still stale.
+        stub.edit_event_registered = false
         C_EditMode.SaveLayouts(C_EditMode.GetLayouts())
+        stub.edit_event_registered = true
+        T.assert.is_false(printed(stub, "was lost"))
+        C_EditMode.SaveLayouts(stub.edit_manager_info)
+        T.assert.is_true(printed(stub, "was lost"))
+        T.assert.equal(nil, MySlot:AnnounceEditModePending(true))
+    end))
+
+    T.it("notices old layouts saved after repeated imports, even if edited first", ci(function(stub)
+        stub.edit_layouts = { layout(stub, "Myslot", 2, 1) }
+        stub.edit_manager_info = C_EditMode.GetLayouts()
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 50))))
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 99))))
+        stub.edit_save_error = "boom"
+        T.assert.is_false((import(stub, layout(stub, "x", 2, 70))))
+        stub.edit_save_error = nil
+        stub.edit_manager_info.layouts[1].systems[1].anchorInfo.offsetX = 5
+        C_EditMode.SaveLayouts(stub.edit_manager_info)
+        T.assert.is_true(printed(stub, "was lost"))
+    end))
+
+    T.it("reports no loss when the import is kept or the user changes it later", ci(function(stub)
+        -- Importing the same layout again: Blizzard's old layouts hold it as well.
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 99))))
+        stub.edit_manager_info = C_EditMode.GetLayouts()
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 99))))
+        C_EditMode.SaveLayouts(stub.edit_manager_info)
+        T.assert.is_false(printed(stub, "was lost"))
+
+        -- The manager rereads the layouts, then the user edits and deletes "Myslot".
+        T.assert.is_true((import(stub, layout(stub, "x", 2, 50))))
+        stub.edit_manager_info = C_EditMode.GetLayouts()
+        stub.edit_manager_info.layouts[1].systems[1].anchorInfo.offsetX = 5
+        C_EditMode.SaveLayouts(stub.edit_manager_info)
+        stub.edit_manager_info.layouts[1] = nil
+        C_EditMode.SaveLayouts(stub.edit_manager_info)
         T.assert.is_false(printed(stub, "was lost"))
     end))
 
@@ -372,6 +480,36 @@ T.describe("Edit Mode layouts", function()
         local text = MySlot:Export(options(false))
         T.assert.not_nil(text)
         T.assert.is_true(printed(stub, "Could not read the Edit Mode layout"))
+    end))
+
+    T.it("only lets an unreadable layout stop an import that changes it, even when forced", ci(function(stub)
+        local L = MySlot.L
+        local function run(text, force)
+            local ui = MySlot.guiHarness(MySlot)
+            ui.harnessEdit:SetText(text)
+            ui.importArrow.scripts.OnClick(ui.importArrow)
+            ui.menu:Find(L["Edit Mode Layout"]):Click()
+            if force then ui.menu:Find(L["Force Import"]):Click() end
+            ui.importButton.scripts.OnClick()
+            ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+            return #ui.MyslotExports.backups
+        end
+        local withLayout = MySlot:Export(options(false))
+        stub.action_bars[1] = { type = "spell", index = 1 }
+        local bars = options(true)
+        bars.ignoreActionBars[1] = false
+        local withoutLayout = MySlot:Export(bars)
+
+        stub.edit_active = 50
+        T.assert.equal(0, run(withLayout, true))
+        T.assert.equal(0, #stub.edit_calls)
+        T.assert.is_true(printed(stub, L["Backup failed"]))
+
+        stub.printed = {}
+        T.assert.equal(1, run(withoutLayout))
+        T.assert.is_false(printed(stub, L["Backup failed"]))
+        T.assert.is_true(printed(stub, L["All slots were restored"]))
+        T.assert.equal(0, #stub.edit_calls)
     end))
 
     T.it("is ignored by readers without the field", ci(function(stub)

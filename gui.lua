@@ -1872,15 +1872,18 @@ do
             local clearsChat = clearOpt.removeChat and MySlot:IsClearOnImportAllowed()
             local changesChat = MySlot:IsChatSupported()
                 and (clearsChat or (actionOpt.ignoreChat == false and not MySlot:IsEmptyChat(msg.chat)))
+            local changesEditMode = actionOpt.ignoreEditMode == false and msg.editMode ~= nil
+                and MySlot:IsEditModeSupported()
             local backupOpt = BackupOpt()
             backupOpt.backupCVars = msg.cvar
+            backupOpt.backupEditMode = changesEditMode
             backupOpt.ignoreChat = not changesChat
             local backup = MySlot:Export(backupOpt)
 
             if not backup then
                 MySlot:Print(L["Backup failed"])
 
-                if not forceImport or MySlot:GetCVarKinds(actionOpt) or changesChat then
+                if not forceImport or MySlot:GetCVarKinds(actionOpt) or changesChat or changesEditMode then
                     return
                 end
             end

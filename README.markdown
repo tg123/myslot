@@ -166,7 +166,8 @@ menus in the Myslot options panel to include it every time. `/myslot load <Profi
   and elements with an unusable position go to their default position.
 
 The automatic pre-import backup includes your current layout when Edit Mode import is selected. Restoring it brings that
-layout back as `Myslot`; you can also just pick your own layout in Edit Mode again. The option is hidden on game
+layout back as `Myslot`; you can also just pick your own layout in Edit Mode again. If the import would change the
+layout, a failed Edit Mode backup stops it even when **Force Import** is enabled. The option is hidden on game
 versions without Edit Mode.
 
 ### Share in chat

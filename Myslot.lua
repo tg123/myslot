@@ -2157,6 +2157,7 @@ function MySlot:Export(opt)
 
     if opt.ignoreEditMode == false and self:IsEditModeSupported() then
         msg.editMode = self:GetEditModeLayout()
+        if not msg.editMode and opt.backupEditMode then return nil end
     end
 
     local cvarKinds = self:GetCVarKinds(opt)
@@ -2839,8 +2840,8 @@ do
     }
 
     local announcePending           -- message to show, or nil
-    local importPending = false     -- saved by MySlot, not loaded by Blizzard yet
-    local replacedLayout            -- string of the "Myslot" layout the import replaced
+    local staleInfo                 -- Blizzard's layouts table from before the import, or nil
+    local importedLayout            -- string of the latest imported layout
     local writing = false
     local hookInstalled = false
 
@@ -3080,8 +3081,69 @@ do
         return true
     end
 
+    local function FindSetting(info, id)
+        for _, setting in ipairs(info and info.settings or {}) do
+            if setting.setting == id then
+                return setting
+            end
+        end
+    end
+
+    -- Some sizes are saved as two settings that Blizzard adds up without clamping.
+    local function ResetInvalidSizes(info, default)
+        local manager = EditModeSettingDisplayInfoManager
+        local display = manager and manager.displayInfoMap and manager.displayInfoMap[info.system]
+        for _, size in pairs(display or {}) do
+            if size.isCompositeNumberSetting then
+                local ids = { size.compositeNumberHundredsSetting, size.compositeNumberTensAndOnesSetting }
+                local hundreds, rest = FindSetting(info, ids[1]), FindSetting(info, ids[2])
+                if hundreds and rest
+                    and not IsNumberWithin(hundreds.value * 100 + rest.value, size.minValue, size.maxValue) then
+                    hundreds.value = FindSetting(default, ids[1]).value
+                    rest.value = FindSetting(default, ids[2]).value
+                end
+            end
+        end
+    end
+
+    -- Blizzard hangs a locked cast bar off PlayerFrame, ignoring its saved anchors. Both
+    -- elements have a setting for the lock, and Blizzard copies either to the other.
+    local function GetCastBarLock(byKey, defaults)
+        local system, player = Enum.EditModeSystem, Enum.EditModeUnitFrameSystemIndices
+        local castBarSetting, unitFrameSetting = Enum.EditModeCastBarSetting, Enum.EditModeUnitFrameSetting
+        if not (system.CastBar and system.UnitFrame and player and castBarSetting) then
+            return nil
+        end
+        local lock = {
+            castBar = SystemKey({ system = system.CastBar }),
+            player = SystemKey({ system = system.UnitFrame, systemIndex = player.Player }),
+        }
+        local ids = {
+            [lock.castBar] = castBarSetting.LockToPlayerFrame,
+            [lock.player] = unitFrameSetting and unitFrameSetting.CastBarUnderneath,
+        }
+        function lock.IsOn()
+            for key, id in pairs(ids) do
+                local setting = FindSetting(byKey[key], id)
+                if setting and setting.value ~= 0 then
+                    return true
+                end
+            end
+            return false
+        end
+        function lock.Reset()
+            for key, id in pairs(ids) do
+                local setting = FindSetting(byKey[key], id)
+                if setting then
+                    setting.value = FindSetting(defaults[key], id).value
+                end
+            end
+        end
+        return lock
+    end
+
     -- An element anchored, through others, to itself. Returns the keys in the loop.
-    local function FindAnchorLoop(systems, elements)
+    local function FindAnchorLoop(systems, elements, lock)
         local byKey, state = {}, {}
         for _, info in ipairs(systems) do
             byKey[SystemKey(info)] = info
@@ -3102,9 +3164,16 @@ do
                 return loop
             end
             state[key] = "open"
+            local targets = {}
             for _, anchor in pairs({ byKey[key].anchorInfo, byKey[key].anchorInfo2 }) do
-                local target = elements[anchor.relativeTo]
-                local loop = target and Visit(target)
+                targets[#targets + 1] = elements[anchor.relativeTo]
+            end
+            -- Its saved anchors still count: they apply once the user unlocks it.
+            if lock and key == lock.castBar and lock.IsOn() then
+                targets[#targets + 1] = lock.player
+            end
+            for _, target in ipairs(targets) do
+                local loop = Visit(target)
                 if loop then
                     return loop
                 end
@@ -3180,13 +3249,14 @@ do
                         setting.value = value
                     end
                 end
+                ResetInvalidSizes(target, defaults[key])
 
                 if info.isInDefaultPosition and not sameGame then
                     ResetPosition(key)
-                elseif IsValidAnchor(info.anchorInfo, system, elements, extra) then
+                elseif IsValidAnchor(info.anchorInfo, system, elements, extra)
+                    and (info.anchorInfo2 == nil or IsValidAnchor(info.anchorInfo2, system, elements, extra)) then
                     target.anchorInfo = CopyDeep(info.anchorInfo)
-                    target.anchorInfo2 = IsValidAnchor(info.anchorInfo2, system, elements, extra)
-                        and CopyDeep(info.anchorInfo2) or nil
+                    target.anchorInfo2 = CopyDeep(info.anchorInfo2)
                     target.isInDefaultPosition = info.isInDefaultPosition and true or false
                 else
                     ResetPosition(key)
@@ -3201,10 +3271,13 @@ do
 
         -- Each round puts at least one more element at its default, or gives up.
         local placed = CopyDeep(seen)
-        local loop = FindAnchorLoop(systems, elements)
+        local lock = GetCastBarLock(byKey, defaults)
+        local loop = FindAnchorLoop(systems, elements, lock)
         while loop do
             local changed = false
+            local inLoop = {}
             for _, key in ipairs(loop) do
+                inLoop[key] = true
                 if placed[key] then
                     placed[key] = nil
                     ResetPosition(key)
@@ -3215,7 +3288,11 @@ do
             if not changed then
                 return nil
             end
-            loop = FindAnchorLoop(systems, elements)
+            -- A loop through the lock always has both; default positions don't undo it.
+            if lock and inLoop[lock.castBar] and inLoop[lock.player] then
+                lock.Reset()
+            end
+            loop = FindAnchorLoop(systems, elements, lock)
         end
 
         for _ in pairs(reset) do
@@ -3230,16 +3307,19 @@ do
     end
 
     -- Runs after every C_EditMode.SaveLayouts call, including Blizzard's own. Its
-    -- manager may still hold the layouts from before the import and save them over it.
+    -- manager passes the layouts table it holds, and gets a new table whenever it rereads
+    -- the layouts. So only a save of the table it held at the import can undo the
+    -- import; a later one is the user editing, renaming or deleting "Myslot".
     local function OnLayoutsSaved(saveInfo)
-        if writing or not importPending then
+        if writing or not staleInfo or saveInfo ~= staleInfo then
             return
         end
-        importPending = false
+        -- The game now has exactly what the manager holds, so stop tracking.
+        staleInfo = nil
 
-        local layouts = saveInfo and saveInfo.layouts or {}
+        local layouts = saveInfo.layouts
         local index = FindMyslotLayout(layouts)
-        if not index or replacedLayout and C_EditMode.ConvertLayoutInfoToString(layouts[index]) == replacedLayout then
+        if not index or C_EditMode.ConvertLayoutInfoToString(layouts[index]) ~= importedLayout then
             announcePending = nil
             MySlot:Print(L["Edit Mode saved its own changes before you reloaded, so the imported layout was lost. Import it again, then /reload."])
         end
@@ -3283,7 +3363,6 @@ do
 
         local list, _, active = GetAllLayouts()
         local index = FindMyslotLayout(list)
-        local replaced = index and C_EditMode.ConvertLayoutInfoToString(list[index]) or nil
         if index then
             list[index] = layout
         else
@@ -3330,8 +3409,11 @@ do
         if misfits > 0 then
             self:Print(L["%d Edit Mode element(s) of the profile don't fit this game version and were left at their default."]:format(misfits))
         end
-        replacedLayout = replaced
-        importPending = true
+        staleInfo = EditModeManagerFrame.layoutInfo
+        -- Read back, as the game may normalize what it was given.
+        local saved = C_EditMode.GetLayouts().layouts
+        local savedIndex = FindMyslotLayout(saved)
+        importedLayout = savedIndex and C_EditMode.ConvertLayoutInfoToString(saved[savedIndex])
         -- WoW Forever has an active layout per input style, and only accepts one made
         -- for the style in use. The game refuses silently, so look at the result.
         local styles = Enum.InputDeviceInterfaceType
