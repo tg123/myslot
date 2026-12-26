@@ -18,4 +18,38 @@ jobs:
       env:
         CF_API_KEY: ${{ secrets.CF_API_KEY }}
         WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
-        
+
+    # Checks what players get: translations filled in, ignored files left out.
+    # A release is already uploaded at this point, so there it only reports.
+    - name: Check packaged addon with wowlua-ls
+      continue-on-error: ${{ github.event_name != 'pull_request' }}
+      env:
+        # Releases are frequent and can add checks, so pin one. The checksum is
+        # in the release's checksums.txt.
+        WOWLUA_LS_VERSION: v1.1.1
+        WOWLUA_LS_SHA256: 791ff790e08c0f873b3686ccfc34b26a1b6f6e9a39ec5898d4e4bd0696080fef
+      run: |
+        binary="$RUNNER_TEMP/wowlua_ls"
+        curl -fsSL --retry 3 -o "$binary" "https://github.com/TradeSkillMaster/wowlua-ls/releases/download/$WOWLUA_LS_VERSION/wowlua_ls-x86_64-unknown-linux-gnu"
+        echo "$WOWLUA_LS_SHA256  $binary" | sha256sum -c
+        chmod +x "$binary"
+
+        package="$RUNNER_TEMP/package"
+        unzip -q .release/Myslot-*.zip -d "$package"
+
+        if [ ! -r "$package/Myslot/Myslot.toc" ]; then
+          echo "::error::Myslot.toc is missing from the package or unreadable"
+          exit 1
+        fi
+
+        missing=0
+        while read -r file; do
+          if [ ! -f "$package/Myslot/$file" ]; then
+            echo "::error::$file is listed in Myslot.toc but not in the package"
+            missing=1
+          fi
+        done < <(tr -d '\r' < "$package/Myslot/Myslot.toc" | tr '\\' / | grep -vE '^[[:space:]]*(#|$)')
+
+        cp .wowluarc.json "$package/Myslot/" # the packager leaves out dotfiles
+        "$binary" check "$package/Myslot"
+        exit "$missing"

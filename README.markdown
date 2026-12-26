@@ -161,6 +161,15 @@ $ git clone https://github.com/tg123/myslot.git Myslot
 $ lua5.1 ci/run.lua
 ```
 
+- Run the linters: [luacheck](https://github.com/lunarmodules/luacheck) and [wowlua-ls](https://github.com/TradeSkillMaster/wowlua-ls), which is also an editor extension with WoW API completion and type checks
+
+```
+$ luacheck .
+$ wowlua_ls check .
+```
+
+  CI runs wowlua-ls on the packaged ZIP. Warnings fail pull requests, but don't block a release. A WoW global that wowlua-ls doesn't know yet goes into `globals.read` in `.wowluarc.json`.
+
 - Run the tests in game — a git checkout loads the test suite (it is stripped from CurseForge/Wago packages), then type:
 
 ```

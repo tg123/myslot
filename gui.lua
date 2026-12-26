@@ -2491,6 +2491,7 @@ RegEvent("ADDON_LOADED", function()
             end
             -- Pin the menu directly below the button (left-aligned), like the
             -- keybinding dropdown, instead of cursor-anchoring it.
+            ---@type RootMenuDescriptionProxy
             local description = MenuUtil.CreateRootMenuDescription(MenuVariants.GetDefaultMenuMixin())
             description:SetMinimumWidth(t:GetWidth())
             Menu.PopulateDescription(generator, t, description)

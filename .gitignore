@@ -2,6 +2,7 @@
 !.gitignore
 !.pkgmeta
 !.luacheckrc
+!.wowluarc.json
 !.github
 Myslot.zip
 *.wowace
