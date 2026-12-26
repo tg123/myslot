@@ -440,7 +440,9 @@ for _, frameName in ipairs({
 end
 
 -- --- Edit Mode -------------------------------------------------------------
-Enum.EditModeSystem = { ActionBar = 0, CastBar = 1, Minimap = 2, UnitFrame = 3, ChatFrame = 8, LossOfControl = 28 }
+Enum.EditModeSystem = {
+    ActionBar = 0, CastBar = 1, Minimap = 2, UnitFrame = 3, ChatFrame = 8, GroupFinder = 27, LossOfControl = 28,
+}
 Enum.EditModeUnitFrameSystemIndices = { Player = 1 }
 Enum.EditModeCastBarSetting = { LockToPlayerFrame = 1 }
 Enum.EditModeUnitFrameSetting = { CastBarUnderneath = 1 }
@@ -473,6 +475,10 @@ function Stub.default_edit_presets()
                 EditSystem(2, nil, "MinimapContainer", x, { [0] = 0 }),
                 EditSystem(28, nil, "UIParent", x, { [0] = 7 }),
                 EditSystem(3, 1, "UIParent", x, { [1] = 0 }),
+                EditSystem(3, 8, "UIParent", x, {}),
+                EditSystem(0, 3, "UIParent", x, {}),
+                EditSystem(0, 4, "UIParent", x, {}),
+                EditSystem(27, nil, "Minimap", x, {}),
                 -- Width 430 and height 170, as hundreds and the rest.
                 EditSystem(8, nil, "UIParent", x, { [0] = 4, [1] = 30, [2] = 1, [3] = 70 }),
             },
@@ -569,9 +575,10 @@ EditModeSettingDisplayInfoManager = Untouchable("EditModeSettingDisplayInfoManag
 
 UIParent = UIParent or {}
 MinimapContainer = {}
-local function EditFrame(name, system, systemIndex)
+local function EditFrame(name, system, systemIndex, playerManaged)
     local frame = Untouchable(name, {
         system = system, systemIndex = systemIndex or false, GetName = function() return name end,
+        isPlayerFrameBottomManagedFrame = playerManaged or false,
     })
     _G[name] = frame
     return frame
@@ -587,12 +594,22 @@ EditModeManagerFrame = Untouchable("EditModeManagerFrame", setmetatable({
         EditFrame("MainBar", 0, 1), EditFrame("SecondBar", 0, 2), EditFrame("CastBar", 1),
         EditFrame("MinimapCluster", 2), EditFrame("LossOfControlFrame", 28),
         EditFrame("PlayerFrame", 3, 1), EditFrame("ChatFrame1", 8),
+        EditFrame("PetFrame", 3, 8, true), EditFrame("QueueStatusButton", 27),
+        EditFrame("MainActionBar", 0, 3), EditFrame("MultiBarBottomLeft", 0, 4),
     },
 }, {
     __index = function(_, key)
         if key == "layoutInfo" then return Stub.edit_manager_info end
     end,
 }))
+
+-- Not an element itself, but inside one, through a frame without a name.
+Minimap = {
+    GetName = function() return "Minimap" end,
+    GetParent = function()
+        return { GetName = function() end, GetParent = function() return MinimapCluster end }
+    end,
+}
 
 -- --- Click Cast Bindings ---------------------------------------------------
 -- Profile passthrough: Export reads the vector, Import writes it back.

@@ -2838,6 +2838,13 @@ do
         LEFT = true, CENTER = true, RIGHT = true,
         BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
     }
+    -- What WoW Forever stacks on MainActionBar. EditModeUtil.GetBottomActionBars has no
+    -- bars while a gamepad layout is active, whatever layout is imported.
+    local STACKED_BARS = {
+        "SecondaryStatusTrackingBarContainer", "MainStatusTrackingBarContainer",
+        "MultiBarBottomRight", "MultiBarBottomLeft", "StanceBar", "PetActionBar",
+        "PossessActionBar", "MainMenuBarVehicleLeaveButton", "MultiCastActionBarFrame",
+    }
 
     local announcePending           -- message to show, or nil
     local staleInfo                 -- Blizzard's layouts table from before the import, or nil
@@ -3018,13 +3025,25 @@ do
     end
 
     -- Frames a layout may anchor an element to: other elements for every element
-    -- (frame name -> element key), and the frames this game's presets use for it.
+    -- (frame name -> element key), and the frames this game's presets use for it. Also
+    -- the frame Blizzard hangs an element off while that is in its default position.
     local function GetAnchorFrames()
-        local elements, extra = {}, {}
+        local elements, extra, holders = {}, {}, {}
         for _, frame in ipairs(EditModeManagerFrame.registeredSystemFrames or {}) do
             local name = frame.system and frame.GetName and frame:GetName()
             if name then
                 elements[name] = SystemKey(frame)
+                if frame.isPlayerFrameBottomManagedFrame then
+                    holders[elements[name]] = "PlayerFrame"
+                end
+            end
+        end
+        ---@diagnostic disable-next-line: undefined-field
+        if _G.ACTION_BARS_RELATIVE_TO_BASE_POSITIONING then
+            for _, name in ipairs(STACKED_BARS) do
+                if elements[name] then
+                    holders[elements[name]] = "MainActionBar"
+                end
             end
         end
         for _, preset in ipairs(GetPresets()) do
@@ -3037,7 +3056,7 @@ do
                 end
             end
         end
-        return elements, extra
+        return elements, extra, holders
     end
 
     -- Blizzard passes anchors straight to SetPoint, so a bad one would raise an error
@@ -3142,8 +3161,43 @@ do
         return lock
     end
 
-    -- An element anchored, through others, to itself. Returns the keys in the loop.
-    local function FindAnchorLoop(systems, elements, lock)
+    -- The element a frame is or is inside of: presets also anchor to parts of elements,
+    -- such as MicroMenu and Minimap.
+    local function GetOwner(name, elements)
+        local frame = _G[name]
+        while not elements[name] and frame and frame.GetParent do
+            frame = frame:GetParent()
+            name = frame and frame:GetName()
+        end
+        return elements[name]
+    end
+
+    -- Keys of all elements that may decide where an element is.
+    local function GetTargets(info, default, elements, holders, lock)
+        local key, targets = SystemKey(info), {}
+        local function Add(name)
+            targets[#targets + 1] = name and GetOwner(name, elements)
+        end
+        local function AddAnchors(source)
+            Add(source.anchorInfo.relativeTo)
+            Add(source.anchorInfo2 and source.anchorInfo2.relativeTo)
+        end
+        AddAnchors(info)
+        -- Blizzard ignores the saved anchors of some elements in their default position:
+        -- it uses the game's default ones, or hangs the element off another.
+        if info.isInDefaultPosition then
+            AddAnchors(default)
+            Add(holders[key])
+        end
+        -- Its saved anchors still count: they apply once the user unlocks it.
+        if lock and key == lock.castBar and lock.IsOn() then
+            targets[#targets + 1] = lock.player
+        end
+        return targets
+    end
+
+    -- An element placed, through others, by itself. Returns the keys in the loop.
+    local function FindAnchorLoop(systems, getTargets)
         local byKey, state = {}, {}
         for _, info in ipairs(systems) do
             byKey[SystemKey(info)] = info
@@ -3164,15 +3218,7 @@ do
                 return loop
             end
             state[key] = "open"
-            local targets = {}
-            for _, anchor in pairs({ byKey[key].anchorInfo, byKey[key].anchorInfo2 }) do
-                targets[#targets + 1] = elements[anchor.relativeTo]
-            end
-            -- Its saved anchors still count: they apply once the user unlocks it.
-            if lock and key == lock.castBar and lock.IsOn() then
-                targets[#targets + 1] = lock.player
-            end
-            for _, target in ipairs(targets) do
+            for _, target in ipairs(getTargets(byKey[key])) do
                 local loop = Visit(target)
                 if loop then
                     return loop
@@ -3211,7 +3257,7 @@ do
         end
 
         local systems, byKey, interfaceStyle = CreateDefaultSystems(source.interfaceStyle)
-        local elements, extra = GetAnchorFrames()
+        local elements, extra, holders = GetAnchorFrames()
         local defaults, seen, reset = {}, {}, {}
         local unknown = 0
         local function ResetPosition(key)
@@ -3269,10 +3315,15 @@ do
             return nil
         end
 
-        -- Each round puts at least one more element at its default, or gives up.
-        local placed = CopyDeep(seen)
+        -- Each round puts at least one more element at its default. Blizzard uses the
+        -- default positions itself, so a loop of only those isn't real: ignore it.
+        local placed, ignored = CopyDeep(seen), {}
         local lock = GetCastBarLock(byKey, defaults)
-        local loop = FindAnchorLoop(systems, elements, lock)
+        local function TargetsOf(info)
+            local key = SystemKey(info)
+            return ignored[key] and {} or GetTargets(info, defaults[key], elements, holders, lock)
+        end
+        local loop = FindAnchorLoop(systems, TargetsOf)
         while loop do
             local changed = false
             local inLoop = {}
@@ -3280,19 +3331,22 @@ do
                 inLoop[key] = true
                 if placed[key] then
                     placed[key] = nil
+                    -- One that was at its default already isn't worth reporting.
+                    if not byKey[key].isInDefaultPosition then
+                        reset[key] = true
+                    end
                     ResetPosition(key)
-                    reset[key] = true
                     changed = true
                 end
             end
             if not changed then
-                return nil
+                ignored[loop[1]] = true
             end
             -- A loop through the lock always has both; default positions don't undo it.
             if lock and inLoop[lock.castBar] and inLoop[lock.player] then
                 lock.Reset()
             end
-            loop = FindAnchorLoop(systems, elements, lock)
+            loop = FindAnchorLoop(systems, TargetsOf)
         end
 
         for _ in pairs(reset) do

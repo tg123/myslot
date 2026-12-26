@@ -29,7 +29,7 @@ local function ci(fn)
         local ok, err = pcall(fn, _G.WowStub, popups)
         MySlot:AnnounceEditModePending(true)
         _G.Enum.EditModeSystem, _G.WowStub.interface_version, MySlot.ShowPopup = systems, interface, show
-        _G.WowStub.edit_default = nil
+        _G.WowStub.edit_default, _G.ACTION_BARS_RELATIVE_TO_BASE_POSITIONING = nil, nil
         if not ok then error(err, 0) end
     end
 end
@@ -211,7 +211,7 @@ T.describe("Edit Mode layouts", function()
 
         T.assert.is_true(MySlot:ImportEditModeLayout(entry))
         local saved = stub.edit_layouts[1]
-        T.assert.equal(7, #saved.systems)
+        T.assert.equal(11, #saved.systems)
         T.assert.equal(20, find(saved, 1).anchorInfo.offsetX)
         T.assert.equal(50, find(saved, 0, 1).anchorInfo.offsetX)
         T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
@@ -310,6 +310,57 @@ T.describe("Edit Mode layouts", function()
         T.assert.equal("CastBar", find(saved, 3, 1).anchorInfo.relativeTo)
     end))
 
+    -- Imports a layout with one element anchored to relativeTo and another, whose saved
+    -- anchor is UIParent, in its default position or not. Returns the first one as saved.
+    local function import_pair(stub, first, relativeTo, second, isDefault)
+        local source = layout(stub, "x", 2, 50)
+        find(source, first[1], first[2]).anchorInfo.relativeTo = relativeTo
+        find(source, second[1], second[2]).isInDefaultPosition = isDefault
+        stub.printed = {}
+        local ok, saved = import(stub, source)
+        T.assert.is_true(ok)
+        T.assert.equal(isDefault, find(saved, second[1], second[2]).isInDefaultPosition)
+        return find(saved, first[1], first[2])
+    end
+
+    T.it("breaks loops through a default pet frame, which hangs off the player frame", ci(function(stub)
+        local player, pet = { 3, 1 }, { 3, 8 }
+        local saved = import_pair(stub, player, "PetFrame", pet, true)
+        T.assert.equal("UIParent", saved.anchorInfo.relativeTo)
+        T.assert.is_true(saved.isInDefaultPosition)
+        T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
+
+        saved = import_pair(stub, player, "PetFrame", pet, false)
+        T.assert.equal("PetFrame", saved.anchorInfo.relativeTo)
+        T.assert.is_false(printed(stub, "don't fit"))
+
+        saved = import_pair(stub, player, "UIParent", pet, true)
+        T.assert.equal(50, saved.anchorInfo.offsetX)
+        T.assert.is_false(printed(stub, "don't fit"))
+    end))
+
+    T.it("breaks loops through default bars where they are stacked on the main bar", ci(function(stub)
+        local main, bar = { 0, 3 }, { 0, 4 }
+        local saved = import_pair(stub, main, "MultiBarBottomLeft", bar, true)
+        T.assert.equal("MultiBarBottomLeft", saved.anchorInfo.relativeTo)
+
+        _G.ACTION_BARS_RELATIVE_TO_BASE_POSITIONING = true
+        saved = import_pair(stub, main, "MultiBarBottomLeft", bar, true)
+        T.assert.equal("UIParent", saved.anchorInfo.relativeTo)
+        T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
+        saved = import_pair(stub, main, "MultiBarBottomLeft", bar, false)
+        T.assert.equal("MultiBarBottomLeft", saved.anchorInfo.relativeTo)
+    end))
+
+    T.it("breaks loops through a default anchor inside another element", ci(function(stub)
+        local minimap, queue = { 2 }, { 27 }
+        local saved = import_pair(stub, minimap, "QueueStatusButton", queue, true)
+        T.assert.equal("MinimapContainer", saved.anchorInfo.relativeTo)
+        T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
+        saved = import_pair(stub, minimap, "QueueStatusButton", queue, false)
+        T.assert.equal("QueueStatusButton", saved.anchorInfo.relativeTo)
+    end))
+
     T.it("keeps the cast bar locked when the lock isn't part of a loop", ci(function(stub)
         -- No loop, an unusable saved anchor, and a loop through the saved anchor only.
         for _, relativeTo in ipairs({ "UIParent", "NoSuchFrame", "LossOfControlFrame" }) do
@@ -363,6 +414,22 @@ T.describe("Edit Mode layouts", function()
         T.assert.equal(nil, find(saved, 28).anchorInfo2)
         T.assert.is_true(find(saved, 28).isInDefaultPosition)
         T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
+    end))
+
+    T.it("doesn't refuse a layout over the game's own default positions", ci(function(stub)
+        for _, preset in ipairs(stub.edit_presets) do
+            find(preset, 1).anchorInfo.relativeTo = "LossOfControlFrame"
+            find(preset, 28).anchorInfo.relativeTo = "CastBar"
+        end
+        local source = layout(stub, "x", 2, 50)
+        for i = #source.systems, 1, -1 do
+            local system = source.systems[i].system
+            if system == 1 or system == 28 then table.remove(source.systems, i) end
+        end
+        local ok, saved = import(stub, source)
+        T.assert.is_true(ok)
+        T.assert.equal("LossOfControlFrame", find(saved, 1).anchorInfo.relativeTo)
+        T.assert.equal(50, find(saved, 2).anchorInfo.offsetX)
     end))
 
     T.it("takes over valid settings only", ci(function(stub)
