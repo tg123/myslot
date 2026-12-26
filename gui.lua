@@ -391,20 +391,20 @@ function MySlot:HidePopup(which)
 end
 
 Dialogs["MYSLOT_MSGBOX"] = {
-    text = L["Are you SURE to import ?"],
+    text = L["Are you SURE you want to import?"],
     button1 = ACCEPT,
     button2 = CANCEL,
 }
 
 Dialogs["MYSLOT_EXPORT_TITLE"] = {
-    text = L["Name of exported text"],
+    text = L["Profile name"],
     button1 = ACCEPT,
     button2 = CANCEL,
     hasEditBox = true,
 }
 
 Dialogs["MYSLOT_CONFIRM_DELETE"] = {
-    text = L["Are you SURE to delete '%s'?"],
+    text = L["Are you SURE you want to delete '%s'?"],
     button1 = ACCEPT,
     button2 = CANCEL,
 }
@@ -867,7 +867,7 @@ local function CreateSettingMenu(opt, onChanged)
             arg1 = "action",
         }, -- 1
         {
-            text = L["Key Binding"],
+            text = L["Key Bindings"],
             hasArrow = true,
             notCheckable = false,
             isNotRadio = true,
@@ -1289,7 +1289,7 @@ local function OnGamepadMenuBack(list)
     return true
 end
 
--- Long lists (the import menu with CLEAR before Import, up to 100 loadouts) would
+-- Long lists (the import menu with CLEAR before import, up to 100 loadouts) would
 -- run off the screen, and the legacy list does not scroll, so they are split into
 -- pages of at most this many entries, plus Previous/Next entries. Keeps the list
 -- within half the screen, so the room under or above its button fits it.
@@ -1501,7 +1501,7 @@ end
 -- dropdowns. kind is "import", "export" or "clear".
 local ignoreDefaultTargets = {}
 
--- The defaults and "Allow CLEAR before Import" live in the account-wide
+-- The defaults and "Allow CLEAR before import" live in the account-wide
 -- MyslotAccountSettings unless a character opts into its own copy in
 -- MyslotSettings (MyslotSettings.characterDefaults).
 local function DeepCopy(v)
@@ -1724,11 +1724,11 @@ local function ResetOpt(opt, seed)
 end
 
 function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
-    local title = kind == "import" and L[" during Import"] or L[" during Export"]
+    local title = kind == "import" and L["%s during import"] or L["%s during export"]
     local settings = {
         {
             isTitle = true,
-            text = (DEFAULT or "Default") .. ": |cffff0000" .. L["IGNORE"] .. "|r" .. title,
+            text = (DEFAULT or "Default") .. ": " .. title:format("|cffff0000" .. L["IGNORE"] .. "|r"),
             notCheckable = true,
         }
     }
@@ -1745,7 +1745,7 @@ function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
     if kind == "import" and MySlot:IsClearOnImportAllowed() then
         table.insert(settings, {
             isTitle = true,
-            text = (DEFAULT or "Default") .. ": |cffff0000" .. L["CLEAR"] .. "|r" .. L[" before Import"],
+            text = (DEFAULT or "Default") .. ": " .. L["%s before import"]:format("|cffff0000" .. L["CLEAR"] .. "|r"),
             notCheckable = true,
         })
         tAppendAll(settings, CreateClearMenu(self:GetIgnoreDefaults("clear"), function(key, subkey)
@@ -1854,15 +1854,15 @@ do
         end
 
         Dialogs["MYSLOT_MSGBOX"].text = warning
-            and (L["Are you SURE to import ?"] .. "\n\n" .. RED_FONT_COLOR:WrapTextInColorCode(warning))
-            or L["Are you SURE to import ?"]
+            and (L["Are you SURE you want to import?"] .. "\n\n" .. RED_FONT_COLOR:WrapTextInColorCode(warning))
+            or L["Are you SURE you want to import?"]
 
         Dialogs["MYSLOT_MSGBOX"].OnAccept = function()
             MySlot:HidePopup("MYSLOT_MSGBOX")
 
             -- The dialog may have been accepted after combat started.
             if InCombatLockdown() then
-                MySlot:Print(L["Import is not allowed when you are in combat"])
+                MySlot:Print(L["You can't import while in combat"])
                 return
             end
 
@@ -1893,7 +1893,7 @@ do
             end
 
             -- Saved CLEAR defaults must not wipe anything once the user has
-            -- turned "Allow CLEAR before Import" off.
+            -- turned "Allow CLEAR before import" off.
             if MySlot:IsClearOnImportAllowed() then
                 MySlot:Clear("MACRO", clearOpt.ignoreMacros)
                 MySlot:Clear("ACTION", clearOpt.ignoreActionBars)
@@ -1940,7 +1940,7 @@ do
         local settings = {
             {
                 isTitle = true,
-                text = "|cffff0000" .. L["IGNORE"] .. "|r" .. L[" during Import"],
+                text = L["%s during import"]:format("|cffff0000" .. L["IGNORE"] .. "|r"),
                 notCheckable = true,
             }
         }
@@ -1950,7 +1950,7 @@ do
         if MySlot:IsClearOnImportAllowed() then
             table.insert(settings, {
                 isTitle = true,
-                text = "|cffff0000" .. L["CLEAR"] .. "|r" .. L[" before Import"],
+                text = L["%s before import"]:format("|cffff0000" .. L["CLEAR"] .. "|r"),
                 notCheckable = true,
             })
             tAppendAll(settings, CreateClearMenu(clearOpt))
@@ -2035,7 +2035,7 @@ do
     local settings = {
         {
             isTitle = true,
-            text = "|cffff0000" .. L["IGNORE"] .. "|r" .. L[" during Export"],
+            text = L["%s during export"]:format("|cffff0000" .. L["IGNORE"] .. "|r"),
             notCheckable = true,
         }
     }
@@ -2227,7 +2227,7 @@ RegEvent("ADDON_LOADED", function()
             elseif canApply and reason == "outdated" then
                 -- Loadable, but saved from an older talent tree.
                 status:SetText(ORANGE_FONT_COLOR:WrapTextInColorCode(L["Talents out of date"]))
-                why = why .. "\n\n" .. L["'Apply talents' can still load it, but talents changed since it was saved: check the loadout in the talent window before clicking 'Apply Changes'."]
+                why = why .. "\n\n" .. L["'Apply talents' can still load it, but talents have changed since it was saved. Check the loadout in the talent window before you click 'Apply Changes'."]
             elseif canApply then
                 status:SetText(RED_FONT_COLOR:WrapTextInColorCode(L["Talents differ"]))
             else
@@ -2264,9 +2264,9 @@ RegEvent("ADDON_LOADED", function()
             local started, err = MySlot:ApplyTalentString(talent, function(ok, doneErr)
                 SetApplying(false)
                 if ok then
-                    MySlot:Print(L["Talent loadout 'Myslot' is ready: open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'"])
+                    MySlot:Print(L["Talent loadout 'Myslot' is ready. Open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'."])
                     if reason == "outdated" then
-                        MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree, check them before applying"]))
+                        MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
                     end
                 else
                     MySlot:Print(L["Failed to apply talents"] .. (doneErr and doneErr ~= "" and (": " .. doneErr) or ""))
@@ -2284,7 +2284,7 @@ RegEvent("ADDON_LOADED", function()
         apply:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(L["Apply talents"])
-            GameTooltip:AddLine(L["Save the talents of this profile as the talent loadout 'Myslot', replacing the previous one. Then pick it in the talent window's loadout list and click 'Apply Changes' to use it."], 1, 1, 1, true)
+            GameTooltip:AddLine(L["Save this profile's talents as the talent loadout 'Myslot', replacing the previous one. Then pick it in the loadout list of the talent window and click 'Apply Changes' to use it."], 1, 1, 1, true)
             GameTooltip:Show()
         end)
         apply:SetScript("OnLeave", function()
@@ -2414,7 +2414,7 @@ RegEvent("ADDON_LOADED", function()
 
         local create = function(name)
             if #exports >= MAX_PROFILES_COUNT then
-                MySlot:Print(L["Too many profiles, please delete before create new one."])
+                MySlot:Print(L["Too many profiles. Delete one before creating a new one."])
                 return
             end
 
@@ -2728,7 +2728,7 @@ RegEvent("ADDON_LOADED", function()
                     return L["Save the profile before sharing it."]
                 end
                 if exportEditbox:GetText() ~= v then
-                    return L["Save your changes before sharing, only saved profiles can be shared."]
+                    return L["Save your changes before sharing. Only saved profiles can be shared."]
                 end
             end
 
@@ -2807,7 +2807,7 @@ RegEvent("ADDON_LOADED", function()
                 done()
             end
             dialog.OnCancel = function()
-                MySlot:Print((L["Kept your text, discarded the received profile '%s'."]):format(item.title))
+                MySlot:Print((L["Kept your text and discarded the received profile '%s'."]):format(item.title))
                 done()
             end
             -- Hidden some other way (e.g. by another popup): treat as cancel.
@@ -2884,13 +2884,13 @@ SlashCmdList["MYSLOT"] = function(msg, editbox)
         for i, profile in ipairs(exports) do
 
             if profile.name == what then
-                MySlot:Print(L["Profile to load found : " .. profile.name])
+                MySlot:Print(L["Loading profile '%s'"]:format(profile.name))
                 profileString = profile.value
             end
         end
 
         if profileString == "" then
-            MySlot:Print(L["No profile found with name " .. what])
+            MySlot:Print(L["No profile named '%s' found"]:format(what))
         else
             local importMsg = MySlot:Import(profileString, { force = false })
 

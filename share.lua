@@ -474,7 +474,7 @@ end
 
 function Share.LinkProfile(name, value)
     if type(value) ~= "string" or value == "" then
-        MySlot:Print(L["Nothing to share, save the profile first"])
+        MySlot:Print(L["Nothing to share. Save the profile first."])
         return
     end
 
@@ -489,7 +489,7 @@ function Share.LinkProfile(name, value)
             EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusGained", OnChatFocusGained, Share)
         end
         pendingChatTag = tag
-        MySlot:Print(L["The link to profile '%s' is ready: open chat and it will be added."]:format(profile))
+        MySlot:Print(L["The link to profile '%s' is ready. Open chat to add it."]:format(profile))
         return
     end
 
@@ -561,7 +561,7 @@ function Share.RequestProfile(sender, profile)
         if value then
             OpenReceived(value, profile, ShortName(UnitName("player")))
         else
-            MySlot:Print(L["This profile is no longer shared, link it again."])
+            MySlot:Print(L["This profile is no longer shared. Link it again."])
         end
         return
     end
@@ -608,7 +608,7 @@ function Share.RequestProfile(sender, profile)
     elseif result == "offline" then
         MySlot:Print((L["%s is offline."]):format(label))
     else
-        MySlot:Print(L["Could not send the request, try again later."])
+        MySlot:Print(L["Could not send the request. Try again later."])
     end
 end
 
@@ -644,7 +644,7 @@ local function HandleError(key, id, code)
     end
     pending[id] = nil
     if code == "busy" then
-        MySlot:Print((L["%s is busy sharing other profiles, try again later."]):format(p.label))
+        MySlot:Print((L["%s is busy sharing other profiles. Try again later."]):format(p.label))
     else
         MySlot:Print((L["%s is no longer sharing '%s'."]):format(p.label, p.profile))
     end

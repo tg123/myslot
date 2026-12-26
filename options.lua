@@ -289,10 +289,10 @@ RegEvent("ADDON_LOADED", function()
     local rowy = doffset - 20
     local function AddClearButton(text, what)
         local b = CreateFrame("Button", nil, f, "GameMenuButtonTemplate")
-        b:SetWidth(240)
         b:SetHeight(25)
         b:SetPoint("TOPLEFT", 15, rowy)
         b:SetText(text)
+        b:SetWidth(math.max(240, b:GetTextWidth() + 30)) -- some translations are long
         b:SetScript("OnClick", function()
             MySlot:ShowPopup("MYSLOT_CONFIRM_CLEAR", what, nil, what)
         end)
@@ -300,13 +300,13 @@ RegEvent("ADDON_LOADED", function()
         rowy = rowy - 30
     end
 
-    AddClearButton(L["Remove everything in ActionBar"], "ACTION")
+    AddClearButton(L["Remove everything in Action Bars"], "ACTION")
     AddClearButton(L["Remove all Key Bindings"], "BINDING")
     AddClearButton(L["Remove all Macros"], "MACRO")
 
     -- Cooldown Manager is retail-only; only offer it where supported.
     if MySlot:IsCooldownManagerSupported() then
-        AddClearButton(L["Remove all Cooldown Manager"], "COOLDOWNMANAGER")
+        AddClearButton(L["Remove everything in Cooldown Manager"], "COOLDOWNMANAGER")
     end
 
     -- Click Cast Bindings are retail-only; only offer it where supported.
@@ -330,7 +330,7 @@ RegEvent("ADDON_LOADED", function()
 
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         b.text:SetPoint("LEFT", b, "RIGHT", 0, 1)
-        b.text:SetText(L["Allow"] .. " " .. "|cffff0000" .. L["CLEAR"] .. "|r" .. " " .. L[" before Import"])
+        b.text:SetText(L["Allow %s before import"]:format("|cffff0000" .. L["CLEAR"] .. "|r"))
         b:SetChecked(MySlot:IsClearOnImportAllowed())
         b:SetScript("OnClick", function()
             MySlot:SetClearOnImportAllowed(b:GetChecked())

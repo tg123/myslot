@@ -325,7 +325,7 @@ T.describe("Action bars are left alone in combat (issue #157)", function()
                 T.assert.equal(nil, result)
                 T.assert.equal(0, protectedInCombat, "protected action call in combat")
                 T.assert.equal("Alpha", macro_on_slot(13))
-                T.assert.is_true(S.printed[#S.printed]:find("Export is not allowed", 1, true) ~= nil,
+                T.assert.is_true(S.printed[#S.printed]:find("You can't export", 1, true) ~= nil,
                     S.printed[#S.printed])
             end)
         end)
