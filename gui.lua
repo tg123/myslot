@@ -1873,7 +1873,7 @@ do
             local changesChat = MySlot:IsChatSupported()
                 and (clearsChat or (actionOpt.ignoreChat == false and not MySlot:IsEmptyChat(msg.chat)))
             local changesEditMode = actionOpt.ignoreEditMode == false and msg.editMode ~= nil
-                and MySlot:IsEditModeSupported() and MySlot:IsEditModeLayoutFromThisGame(msg.editMode)
+                and MySlot:IsEditModeSupported() and MySlot:CanReadEditModeLayout(msg.editMode)
             local backupOpt = BackupOpt()
             backupOpt.backupCVars = msg.cvar
             backupOpt.backupEditMode = changesEditMode

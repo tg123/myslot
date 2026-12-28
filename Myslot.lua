@@ -3236,19 +3236,34 @@ do
         end
     end
 
+    -- The exported layout as a table, or nil when this client can't read it. Layout
+    -- strings start with a format number. Games share formats (retail and WoW Forever
+    -- both use 5, Classic uses 2), and a client doesn't read newer ones than its own.
+    local function ReadLayout(entry)
+        if type(entry.layout) ~= "string" or #entry.layout > MAX_STRING_LENGTH then
+            return nil
+        end
+        local ok, source = pcall(C_EditMode.ConvertStringToLayoutInfo, entry.layout)
+        if not ok or type(source) ~= "table" or type(source.systems) ~= "table" or #source.systems == 0 then
+            return nil
+        end
+        return source
+    end
+
+    function MySlot:CanReadEditModeLayout(entry)
+        return ReadLayout(entry) ~= nil
+    end
+
     -- Turns an exported layout into one this client can use, starting from this
     -- game's defaults and taking over only what is known and valid here. Returns the
     -- layout and how many elements didn't fit, or nil when it can't be read.
     local function BuildLayout(entry)
-        if type(entry.layout) ~= "string" or #entry.layout > MAX_STRING_LENGTH then
-            return nil
-        end
-        local source = C_EditMode.ConvertStringToLayoutInfo(entry.layout)
-        if type(source) ~= "table" or type(source.systems) ~= "table" or #source.systems == 0 then
+        local source = ReadLayout(entry)
+        if not source then
             return nil
         end
 
-        -- A patch can renumber elements, so go by name.
+        local sameGame = GameFamily(entry.interface) == GameFamily((select(4, GetBuildInfo())))
         local names = {}
         for _, system in ipairs(entry.system or {}) do
             if system.id and system.name then
@@ -3272,9 +3287,11 @@ do
 
         for _, info in ipairs(source.systems) do
             local name = names[info.system]
-            local system = info.system
+            local system
             if name then
                 system = Enum.EditModeSystem[name]
+            elseif sameGame then
+                system = info.system
             end
             local key = system and SystemKey({ system = system, systemIndex = info.systemIndex })
             local target = key and byKey[key]
@@ -3295,7 +3312,9 @@ do
                 end
                 ResetInvalidSizes(target, defaults[key])
 
-                if IsValidAnchor(info.anchorInfo, system, elements, extra)
+                if info.isInDefaultPosition and not sameGame then
+                    ResetPosition(key)
+                elseif IsValidAnchor(info.anchorInfo, system, elements, extra)
                     and (info.anchorInfo2 == nil or IsValidAnchor(info.anchorInfo2, system, elements, extra)) then
                     target.anchorInfo = CopyDeep(info.anchorInfo)
                     target.anchorInfo2 = CopyDeep(info.anchorInfo2)
@@ -3392,19 +3411,9 @@ do
         return ok, err
     end
 
-    -- Layouts only work within one game: Classic can't read those of retail and WoW
-    -- Forever, and the games have different elements. Patches don't matter.
-    function MySlot:IsEditModeLayoutFromThisGame(entry)
-        return GameFamily(entry.interface) == GameFamily((select(4, GetBuildInfo())))
-    end
-
     -- Imports an exported layout as the active character layout "Myslot", replacing
     -- an earlier one. Takes effect on the next /reload.
     function MySlot:ImportEditModeLayout(entry)
-        if not self:IsEditModeLayoutFromThisGame(entry) then
-            self:Print(L["Skipped the Edit Mode layout: it is from a different game version."])
-            return false
-        end
         if InCombatLockdown() then
             self:Print(L["The Edit Mode layout can't be imported in combat."])
             return false

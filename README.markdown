@@ -162,10 +162,11 @@ menus in the Myslot options panel to include it every time. `/myslot load <Profi
 - It can't be imported in combat or while Edit Mode is open.
 - WoW Forever only uses a layout with the interface it was made for, gamepad or keyboard and mouse. A layout for the
   other one is saved but not made active.
-- Only layouts from the same game can be imported, for example retail to retail. One from another game, such as retail
-  to Classic Era, is skipped with a message and the rest of the profile is still imported.
-- After a patch, elements your version doesn't have are left out, and elements with an unusable position go to their
-  default position.
+- A layout can be imported into any game that can read its format. Retail and WoW Forever share one, and the Classic
+  versions share an older one that can't read theirs. A layout your game can't read is skipped with a message and the
+  rest of the profile is still imported.
+- Layouts from another game version are imported as far as they fit. Elements your version doesn't have are left out,
+  and elements with an unusable position go to their default position.
 
 The automatic pre-import backup includes your current layout when Edit Mode import is selected. Restoring it brings that
 layout back as `Myslot`; you can also just pick your own layout in Edit Mode again. If the import would change the
