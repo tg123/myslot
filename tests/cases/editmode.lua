@@ -577,6 +577,18 @@ T.describe("Edit Mode layouts", function()
         T.assert.is_false(printed(stub, L["Backup failed"]))
         T.assert.is_true(printed(stub, L["All slots were restored"]))
         T.assert.equal(0, #stub.edit_calls)
+
+        -- A layout in a format this client can't read is skipped, so it changes nothing.
+        stub.printed, stub.action_bars = {}, {}
+        local decode = C_EditMode.ConvertStringToLayoutInfo
+        _G.C_EditMode.ConvertStringToLayoutInfo = function() end
+        local ok, backups = pcall(run, withLayout)
+        _G.C_EditMode.ConvertStringToLayoutInfo = decode
+        T.assert.is_true(ok, tostring(backups))
+        T.assert.equal(1, backups)
+        T.assert.is_true(printed(stub, L["The profile's Edit Mode layout can't be used in this game version."]))
+        T.assert.is_true(printed(stub, L["All slots were restored"]))
+        T.assert.equal(0, #stub.edit_calls)
     end))
 
     T.it("is ignored by readers without the field", ci(function(stub)

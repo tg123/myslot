@@ -17,9 +17,9 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Action bars** — every bar, including the main action bar pages, stance bars and the Skyriding bar
 - **Macros** — both account‑wide and character‑specific
 - **Key bindings** — every key bound to an action, including gamepad buttons
-- **CVars** *(opt-in)* — transfer your game settings such as auto-loot, casting, camera, nameplates, raid frames and combat text; graphics, sound and hardware settings have their own option
-- **Chat windows** *(opt-in)* — chat tabs and windows with their size, look, message types and channels, plus chat colors
-- **Edit Mode layout** *(opt-in)* — your active layout is imported as a character layout named "Myslot" (your own layouts are kept) and made active once you reload
+- **CVars** *(opt-in on import)* — transfer your game settings such as auto-loot, casting, camera, nameplates, raid frames and combat text; graphics, sound and hardware settings have their own option
+- **Chat windows** *(opt-in on import)* — chat tabs and windows with their size, look, message types and channels, plus chat colors
+- **Edit Mode layout** *(opt-in on import)* — your active layout is imported as a character layout named "Myslot" (your own layouts are kept) and made active once you reload
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
 - **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
@@ -44,6 +44,11 @@ Options that a game version doesn't support are hidden automatically.
 1. Type `/myslot` (or click the minimap button) to open Myslot
 1. Click **Export**
 1. Copy the text and save it anywhere — a text file, Discord, email, or [myslot.net](https://myslot.net)
+
+Everything is exported by default. To leave something out, such as your graphics settings or character name, open the
+arrow menu beside **Export** and check it under **IGNORE**, or check it in the default IGNORE menu for export in the
+Myslot options panel to leave it out every time. CVars, chat windows or an Edit Mode layout that can't be read are left
+out with a message.
 
 ### Import
 
@@ -77,16 +82,16 @@ and an import stops if you enter combat while it is running.
 
 Talent loadout strings only exist since Dragonflight, so none of this is shown on Classic versions.
 
-### CVars *(opt-in)*
+### CVars
 
-CVars are ignored by default, independently for export and import. Open the arrow menu beside
-**Export** or **Import** and uncheck under **IGNORE**:
+CVars are exported by default but ignored on import. To import them, open the arrow menu beside **Import** and uncheck
+under **IGNORE**:
 
 - **CVars** — gameplay and interface settings
 - **CVars (graphics, sound, hardware)** — settings that suit one computer, such as quality, resolution,
-  volume and mouse speed; best kept for your own characters rather than shared profiles
+  volume and mouse speed; best imported only from your own profiles
 
-To include them every time, uncheck them in the default IGNORE menus in the Myslot options panel.
+To import them every time, uncheck them in the default IGNORE menu for import in the Myslot options panel.
 For a CVar-only profile, ignore the other categories when exporting and importing.
 The automatic pre-import backup includes your current CVars when CVar import is selected;
 to restore them, load the backup and uncheck the same CVar options in the import menu again.
@@ -99,14 +104,14 @@ their default, so they replace a different value on the destination; any other s
 default when exported is left as it is on import. If the overall graphics quality in the profile makes the
 game change settings that are not in it, Myslot puts those back; an individual level such as shadow quality
 still sets everything behind it. The backup before importing graphics levels has all your graphics, sound and
-hardware settings. CVars that can't be read are reported and left out of the export, except that a read error on
-one of the common settings above, or on one the import may change, makes the export or backup fail.
+hardware settings. CVars that can't be read are reported and left out of the export. The backup before importing CVars
+fails instead when one of the common settings above, or one the import may change, can't be read.
 If combat starts while CVars are being applied, the import stops; import again after combat to finish.
 
 Never included: account and character identity, network and login, tracked quests and other
 per-character state, tutorial progress, client language, debugging, and which graphics, sound,
 monitor or gamepad device you use. Modified-click casting keys are not CVars and are not transferred by this
-category; [chat windows](#chat-windows-opt-in) and the [Edit Mode layout](#edit-mode-layout-opt-in) have their own.
+category; [chat windows](#chat-windows) and the [Edit Mode layout](#edit-mode-layout) have their own.
 
 Unavailable, locked, secure, or read-only CVars are skipped. Settings are also skipped when the
 client does not report whether a CVar is locked or secure; if the read-only flag is not reported, a
@@ -115,11 +120,11 @@ are absent. Skipped and failed settings are counted, with the first few named in
 supported settings continue to apply. Some settings take effect only after a `/reload` or game restart. Some preferences are account-wide and can affect other characters on that account.
 Myslot uses Blizzard's CVar setter rather than resetting settings or running console commands.
 
-### Chat windows *(opt-in)*
+### Chat windows
 
-Chat windows are ignored by default. Open the arrow menu beside **Export** or **Import** and uncheck
-**Chat Windows** under **IGNORE**. The changes take effect after a `/reload`, which Myslot offers after the import;
-changing chat windows before reloading may undo them.
+Chat windows are exported by default but ignored on import. To import them, open the arrow menu beside **Import** and
+uncheck **Chat Windows** under **IGNORE**. The changes take effect after a `/reload`, which Myslot offers after the
+import; changing chat windows before reloading may undo them.
 
 Included: each window's name, font size, background, tab order, lock and click-through state, the message types and
 standard channels (General, Trade, ...) it shows, the position and size of undocked windows, and chat colors
@@ -143,15 +148,16 @@ A failed chat backup stops the import even when **Force Import** is enabled.
 
 Never included: custom channels and community channels, not even their names. Your own stay in the windows they are in.
 The main window's position and size belong to Edit Mode and are transferred with the
-[Edit Mode layout](#edit-mode-layout-opt-in) instead.
-Chat windows can't be exported or imported in combat or where the game restricts chat, such as during encounters.
+[Edit Mode layout](#edit-mode-layout) instead.
+Chat windows can't be imported in combat or where the game restricts chat, such as during encounters. An export made
+there leaves them out.
 `/myslot load <ProfileName>` does not apply chat windows.
 
-### Edit Mode layout *(opt-in)*
+### Edit Mode layout
 
-Edit Mode layouts are ignored by default, independently for export and import. Open the arrow menu beside
-**Export** or **Import** and uncheck **Edit Mode Layout** under **IGNORE**, or uncheck it in the default IGNORE
-menus in the Myslot options panel to include it every time. `/myslot load <ProfileName>` does not apply it.
+The Edit Mode layout is exported by default but ignored on import. To import it, open the arrow menu beside **Import**
+and uncheck **Edit Mode Layout** under **IGNORE**, or uncheck it in the default IGNORE menu for import in the Myslot
+options panel to import it every time. `/myslot load <ProfileName>` does not apply it.
 
 - Only the layout you are using is exported, without its name. Save your changes in Edit Mode first. A built-in
   layout such as Modern is exported as an ordinary layout.
@@ -162,6 +168,9 @@ menus in the Myslot options panel to include it every time. `/myslot load <Profi
 - It can't be imported in combat or while Edit Mode is open.
 - WoW Forever only uses a layout with the interface it was made for, gamepad or keyboard and mouse. A layout for the
   other one is saved but not made active.
+- A layout can be imported into any game that can read its format. Retail and WoW Forever share one, and the Classic
+  versions share an older one that can't read theirs. A layout your game can't read is skipped with a message and the
+  rest of the profile is still imported.
 - Layouts from another game version are imported as far as they fit. Elements your version doesn't have are left out,
   and elements with an unusable position go to their default position.
 

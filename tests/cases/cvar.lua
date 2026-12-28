@@ -344,7 +344,14 @@ T.describe("CVars", function()
         _G.C_CVar = nil
         _G.GetCVarInfo, _G.SetCVar = nil, nil
         T.assert.is_false(MySlot:IsCVarSupported())
-        T.assert.equal(nil, MySlot:Export(options(false)))
+        stub.macros[1] = { name = "Kept", icon = "INV_MISC_QUESTIONMARK", body = "/dance" }
+        local opt = options(false)
+        opt.ignoreMacros = {}
+        local text = MySlot:Export(opt)
+        T.assert.not_nil(text, "a missing CVar API must not stop the rest of the export")
+        local msg = MySlot:Import(text, {})
+        T.assert.equal(0, #(msg.cvar or {}))
+        T.assert.equal("Kept", msg.macro[1].name)
         local applied, skipped = MySlot:ApplyCVars(entries)
         T.assert.equal(0, applied)
         T.assert.equal(1, skipped)
@@ -396,10 +403,14 @@ T.describe("CVars", function()
         T.assert.equal("1", stub.cvars.autoLootDefault.value)
     end))
 
-    T.it("fails selected-category export on read errors and reports import read errors", ci(function(stub)
+    T.it("leaves unreadable CVars out of an export but not a backup, and reports import read errors", ci(function(stub)
         seed(stub, "autoLootDefault", "0", { read_error = "read failure" })
-        T.assert.equal(nil, MySlot:Export(options(false)))
+        T.assert.not_nil(MySlot:Export(options(false)))
         T.assert.is_true(notices(stub, "Could not read CVar autoLootDefault"))
+        T.assert.is_true(notices(stub, "1 CVars could not be read"))
+        local backup = options(false)
+        backup.backupCVars = { { name = "statusText", value = "1" } }
+        T.assert.equal(nil, MySlot:Export(backup))
         seed(stub, "statusText", "0")
         local applied, skipped = MySlot:ApplyCVars({
             { name = "autoLootDefault", value = "1" },
@@ -527,9 +538,9 @@ T.describe("CVars", function()
         T.assert.equal(0, #stub.cvar_writes)
         T.assert.equal(0, #ui.MyslotExports.backups)
         T.assert.is_true(notices(stub, "Backup failed"))
-        ui.exportArrow.scripts.OnClick(ui.exportArrow)
-        ui.menu:Find(MySlot.L["CVars"]):Click()
+        stub.in_combat = true
         ui.exportButton.scripts.OnClick()
+        stub.in_combat = false
         T.assert.equal(text, ui.harnessEdit:GetText())
     end))
 

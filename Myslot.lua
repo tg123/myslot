@@ -1324,7 +1324,8 @@ do
     -- (an import about to happen) whose current values are included even when at
     -- their default, so that a backup can put them back. If those entries have a
     -- graphics preset, every system value is included: it may change any of them.
-    -- Returns nil when a value that has to be included can't be read.
+    -- Returns nil when such a backup can't read a value it has to include; an ordinary
+    -- export goes on without it.
     function MySlot:GetCVars(kinds, also)
         if not self:IsCVarSupported() then
             self:Print(L["CVar API unavailable"])
@@ -1351,9 +1352,9 @@ do
             if kinds[catalog[key].kind] then
                 value, reason, failed, default = Read(name)
             end
-            if failed and mustKeep then
+            if failed and mustKeep and also then
                 self:Print(L["Could not read CVar %s: %s"]:format(name, reason))
-                return nil -- A selected-category backup must not silently lose values.
+                return nil -- A backup must not silently lose values.
             elseif failed then
                 -- One broken CVar must not make exporting impossible, only be known.
                 unread = unread + 1
@@ -2161,14 +2162,14 @@ function MySlot:Export(opt)
     end
 
     local cvarKinds = self:GetCVarKinds(opt)
-    if cvarKinds then
+    if cvarKinds and self:IsCVarSupported() then
         msg.cvar = self:GetCVars(cvarKinds, opt.backupCVars)
         if not msg.cvar then return nil end
     end
 
     if opt.ignoreChat == false and self:IsChatSupported() then
         msg.chat = self:GetChat()
-        if not msg.chat then return nil end
+        if not msg.chat and opt.backupChat then return nil end
     end
 
     local ct = msg:Serialize()
@@ -3236,15 +3237,30 @@ do
         end
     end
 
+    -- The exported layout as a table, or nil when this client can't read it. Layout
+    -- strings start with a format number. Games share formats (retail and WoW Forever
+    -- both use 5, Classic uses 2), and a client doesn't read newer ones than its own.
+    local function ReadLayout(entry)
+        if type(entry.layout) ~= "string" or #entry.layout > MAX_STRING_LENGTH then
+            return nil
+        end
+        local ok, source = pcall(C_EditMode.ConvertStringToLayoutInfo, entry.layout)
+        if not ok or type(source) ~= "table" or type(source.systems) ~= "table" or #source.systems == 0 then
+            return nil
+        end
+        return source
+    end
+
+    function MySlot:CanReadEditModeLayout(entry)
+        return ReadLayout(entry) ~= nil
+    end
+
     -- Turns an exported layout into one this client can use, starting from this
     -- game's defaults and taking over only what is known and valid here. Returns the
     -- layout and how many elements didn't fit, or nil when it can't be read.
     local function BuildLayout(entry)
-        if type(entry.layout) ~= "string" or #entry.layout > MAX_STRING_LENGTH then
-            return nil
-        end
-        local source = C_EditMode.ConvertStringToLayoutInfo(entry.layout)
-        if type(source) ~= "table" or type(source.systems) ~= "table" or #source.systems == 0 then
+        local source = ReadLayout(entry)
+        if not source then
             return nil
         end
 
