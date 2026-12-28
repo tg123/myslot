@@ -1162,6 +1162,29 @@ local function CreateExportInfoMenu(opt, onChanged)
     }
 end
 
+-- Names of the checked entries of an IGNORE menu. A group that is only partly
+-- checked is followed by the entries that are: "Macro (General Macros)".
+local function CheckedMenuNames(menuData)
+    local names, all = {}, true
+    for _, m in ipairs(menuData) do
+        if not m.isTitle then
+            if m.checked(m) then
+                local name = strtrim(m.text)
+                if m.menuList then
+                    local children, allChildren = CheckedMenuNames(m.menuList)
+                    if not allChildren then
+                        name = name .. " (" .. table.concat(children, ", ") .. ")"
+                    end
+                end
+                names[#names + 1] = name
+            else
+                all = false
+            end
+        end
+    end
+    return names, all
+end
+
 local function DrawMenu(root, menuData)
     for _, m in ipairs(menuData) do
         if m.isTitle then
@@ -2029,8 +2052,14 @@ do
         end
     end
 
+    local settings
+
     b:SetScript("OnClick", function()
         local s = MySlot:Export(actionOpt)
+        local ignored = CheckedMenuNames(settings)
+        if #ignored > 0 and not InCombatLockdown() then
+            MySlot:Print(L["Ignored in this export: %s"]:format(table.concat(ignored, ", ")))
+        end
         if not s then return end
         exportEditbox:SetText(s)
         infolabel.ShowUnsaved()
@@ -2048,7 +2077,7 @@ do
         icon:SetSize(16, 16)
     end
 
-    local settings = {
+    settings = {
         {
             isTitle = true,
             text = L["%s during export"]:format("|cffff0000" .. L["IGNORE"] .. "|r"),

@@ -61,6 +61,30 @@ T.describe("GUI", function()
         T.assert.is_true(#cleared > 0)
     end))
 
+    T.it("prints what an export ignored", ci(function(ui)
+        local L, stub = MySlot.L, _G.WowStub
+        local macro, account = _G.MACRO or "MACRO", _G.GENERAL_MACROS or "GENERAL_MACROS"
+        local prefix = L["Ignored in this export: %s"]:format("")
+        local function export()
+            stub.printed = {}
+            ui.exportButton.scripts.OnClick()
+            local printed = table.concat(stub.printed, "\n")
+            local _, stop = printed:find(prefix, 1, true)
+            return stop and printed:sub(stop + 1):match("[^\n]*")
+        end
+
+        T.assert.equal(nil, export())
+        ui.exportArrow.scripts.OnClick(ui.exportArrow)
+        ui.menu:Find(L["Key Bindings"]):Click()
+        ui.menu:Find(macro):Find(account):Click()
+        ui.menu:Find(L["Character Name"]):Click()
+        T.assert.equal(("%s, %s (%s), %s"):format(L["Key Bindings"], macro, account, L["Character Name"]), export())
+
+        stub.in_combat = true
+        T.assert.equal(nil, export())
+        stub.in_combat = false
+    end))
+
     T.it("imports even when there is nothing to back up", ci(function(ui)
         local recovered = false
         ui.addon.Import = function() return {} end
