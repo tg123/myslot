@@ -201,32 +201,39 @@ T.describe("Edit Mode layouts", function()
         T.assert.equal(50, find(saved, 28).anchorInfo.offsetX)
     end))
 
-    T.it("uses this game's default positions for another game's layout", ci(function(stub)
+    T.it("fills in missing elements from this game's default preset and skips unknown ones", ci(function(stub)
+        stub.interface_version, stub.edit_default = 11509, 1
         local source = layout(stub, "x", 2, 50)
-        find(source, 1).isInDefaultPosition = true
+        for i, info in ipairs(source.systems) do
+            if info.system == 1 then table.remove(source.systems, i) break end
+        end
         table.insert(source.systems, { system = 77, settings = {}, isInDefaultPosition = true,
             anchorInfo = source.systems[1].anchorInfo })
-        local entry = entry_of(stub, source)
-        stub.interface_version, stub.edit_default = 11509, 1
 
-        T.assert.is_true(MySlot:ImportEditModeLayout(entry))
-        local saved = stub.edit_layouts[1]
+        local ok, saved = import(stub, source)
+        T.assert.is_true(ok)
         T.assert.equal(11, #saved.systems)
         T.assert.equal(20, find(saved, 1).anchorInfo.offsetX)
         T.assert.equal(50, find(saved, 0, 1).anchorInfo.offsetX)
         T.assert.is_true(printed(stub, "1 Edit Mode element(s)"))
     end))
 
-    T.it("tells WoW Forever and Classic Era apart, but not patches of one game", ci(function(stub)
-        for _, case in ipairs({ { 16001, 11509, 10 }, { 110000, 120107, 50 }, { 11509, 11508, 50 } }) do
+    T.it("only imports layouts from the same game, whatever the patch", ci(function(stub)
+        local cases = {
+            { 120107, 11509, false }, { 16001, 11509, false }, { 11509, 16001, false },
+            { 120107, 16001, false }, { 50504, 20506, false },
+            { 110000, 120107, true }, { 11508, 11509, true }, { 16001, 16002, true },
+        }
+        for _, case in ipairs(cases) do
             stub.interface_version = case[1]
-            local source = layout(stub, "x", 2, 50)
-            find(source, 1).isInDefaultPosition = true
-            local entry = entry_of(stub, source)
-            stub.interface_version = case[2]
-            T.assert.is_true(MySlot:ImportEditModeLayout(entry))
-            T.assert.equal(case[3], find(stub.edit_layouts[1], 1).anchorInfo.offsetX)
+            local entry = entry_of(stub, layout(stub, "x", 2, 50))
+            stub.interface_version, stub.edit_calls, stub.printed = case[2], {}, {}
+            local label = case[1] .. " to " .. case[2]
+            T.assert.equal(case[3], MySlot:ImportEditModeLayout(entry), label)
+            T.assert.equal(case[3], #stub.edit_calls > 0, label)
+            T.assert.equal(not case[3], printed(stub, "different game version"), label)
         end
+        T.assert.is_false(MySlot:ImportEditModeLayout(Proto.EditMode()))
     end))
 
     T.it("puts elements with unusable anchors at their default", ci(function(stub)
@@ -575,6 +582,13 @@ T.describe("Edit Mode layouts", function()
         stub.printed = {}
         T.assert.equal(1, run(withoutLayout))
         T.assert.is_false(printed(stub, L["Backup failed"]))
+        T.assert.is_true(printed(stub, L["All slots were restored"]))
+        T.assert.equal(0, #stub.edit_calls)
+
+        -- Another game's layout is skipped, so it changes nothing either.
+        stub.printed, stub.action_bars, stub.interface_version = {}, {}, 11509
+        T.assert.equal(1, run(withLayout))
+        T.assert.is_true(printed(stub, "different game version"))
         T.assert.is_true(printed(stub, L["All slots were restored"]))
         T.assert.equal(0, #stub.edit_calls)
     end))

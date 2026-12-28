@@ -3248,7 +3248,7 @@ do
             return nil
         end
 
-        local sameGame = GameFamily(entry.interface) == GameFamily((select(4, GetBuildInfo())))
+        -- A patch can renumber elements, so go by name.
         local names = {}
         for _, system in ipairs(entry.system or {}) do
             if system.id and system.name then
@@ -3272,11 +3272,9 @@ do
 
         for _, info in ipairs(source.systems) do
             local name = names[info.system]
-            local system
+            local system = info.system
             if name then
                 system = Enum.EditModeSystem[name]
-            elseif sameGame then
-                system = info.system
             end
             local key = system and SystemKey({ system = system, systemIndex = info.systemIndex })
             local target = key and byKey[key]
@@ -3297,9 +3295,7 @@ do
                 end
                 ResetInvalidSizes(target, defaults[key])
 
-                if info.isInDefaultPosition and not sameGame then
-                    ResetPosition(key)
-                elseif IsValidAnchor(info.anchorInfo, system, elements, extra)
+                if IsValidAnchor(info.anchorInfo, system, elements, extra)
                     and (info.anchorInfo2 == nil or IsValidAnchor(info.anchorInfo2, system, elements, extra)) then
                     target.anchorInfo = CopyDeep(info.anchorInfo)
                     target.anchorInfo2 = CopyDeep(info.anchorInfo2)
@@ -3396,9 +3392,19 @@ do
         return ok, err
     end
 
+    -- Layouts only work within one game: Classic can't read those of retail and WoW
+    -- Forever, and the games have different elements. Patches don't matter.
+    function MySlot:IsEditModeLayoutFromThisGame(entry)
+        return GameFamily(entry.interface) == GameFamily((select(4, GetBuildInfo())))
+    end
+
     -- Imports an exported layout as the active character layout "Myslot", replacing
     -- an earlier one. Takes effect on the next /reload.
     function MySlot:ImportEditModeLayout(entry)
+        if not self:IsEditModeLayoutFromThisGame(entry) then
+            self:Print(L["Skipped the Edit Mode layout: it is from a different game version."])
+            return false
+        end
         if InCombatLockdown() then
             self:Print(L["The Edit Mode layout can't be imported in combat."])
             return false
