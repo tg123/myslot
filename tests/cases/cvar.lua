@@ -396,10 +396,14 @@ T.describe("CVars", function()
         T.assert.equal("1", stub.cvars.autoLootDefault.value)
     end))
 
-    T.it("fails selected-category export on read errors and reports import read errors", ci(function(stub)
+    T.it("leaves unreadable CVars out of an export but not a backup, and reports import read errors", ci(function(stub)
         seed(stub, "autoLootDefault", "0", { read_error = "read failure" })
-        T.assert.equal(nil, MySlot:Export(options(false)))
+        T.assert.not_nil(MySlot:Export(options(false)))
         T.assert.is_true(notices(stub, "Could not read CVar autoLootDefault"))
+        T.assert.is_true(notices(stub, "1 CVars could not be read"))
+        local backup = options(false)
+        backup.backupCVars = { { name = "statusText", value = "1" } }
+        T.assert.equal(nil, MySlot:Export(backup))
         seed(stub, "statusText", "0")
         local applied, skipped = MySlot:ApplyCVars({
             { name = "autoLootDefault", value = "1" },
@@ -527,9 +531,9 @@ T.describe("CVars", function()
         T.assert.equal(0, #stub.cvar_writes)
         T.assert.equal(0, #ui.MyslotExports.backups)
         T.assert.is_true(notices(stub, "Backup failed"))
-        ui.exportArrow.scripts.OnClick(ui.exportArrow)
-        ui.menu:Find(MySlot.L["CVars"]):Click()
+        stub.in_combat = true
         ui.exportButton.scripts.OnClick()
+        stub.in_combat = false
         T.assert.equal(text, ui.harnessEdit:GetText())
     end))
 

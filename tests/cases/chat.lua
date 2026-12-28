@@ -403,8 +403,8 @@ T.describe("Chat windows", function()
         text = export()
         local dest = use(fakeClient())
         dest.locked = true
-        T.assert.equal(nil, MySlot:Export(options(false)))
-        T.assert.not_nil(MySlot:Export(options(true)))
+        T.assert.equal(nil, MySlot:Import(MySlot:Export(options(false)), { force = true }).chat)
+        T.assert.is_true(printed(stub, "Could not read your chat windows"))
         import(text)
         T.assert.is_false(MySlot:ClearChat())
         dest.locked = false

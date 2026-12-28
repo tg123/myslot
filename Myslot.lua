@@ -1324,7 +1324,8 @@ do
     -- (an import about to happen) whose current values are included even when at
     -- their default, so that a backup can put them back. If those entries have a
     -- graphics preset, every system value is included: it may change any of them.
-    -- Returns nil when a value that has to be included can't be read.
+    -- Returns nil when such a backup can't read a value it has to include; an ordinary
+    -- export goes on without it.
     function MySlot:GetCVars(kinds, also)
         if not self:IsCVarSupported() then
             self:Print(L["CVar API unavailable"])
@@ -1351,9 +1352,9 @@ do
             if kinds[catalog[key].kind] then
                 value, reason, failed, default = Read(name)
             end
-            if failed and mustKeep then
+            if failed and mustKeep and also then
                 self:Print(L["Could not read CVar %s: %s"]:format(name, reason))
-                return nil -- A selected-category backup must not silently lose values.
+                return nil -- A backup must not silently lose values.
             elseif failed then
                 -- One broken CVar must not make exporting impossible, only be known.
                 unread = unread + 1
@@ -2168,7 +2169,7 @@ function MySlot:Export(opt)
 
     if opt.ignoreChat == false and self:IsChatSupported() then
         msg.chat = self:GetChat()
-        if not msg.chat then return nil end
+        if not msg.chat and opt.backupChat then return nil end
     end
 
     local ct = msg:Serialize()

@@ -711,19 +711,18 @@ local function CreateSettingMenu(opt, onChanged)
 
     opt.ignoreClickBindings = opt.ignoreClickBindings or false
 
-    -- Edit Mode is opt-in too: an import changes where everything is on screen.
+    -- These are opt-in (but see CreateExportMenu): ignored unless a saved default or
+    -- the user unticks them. An Edit Mode import moves everything on screen.
     if opt.ignoreEditMode == nil then
         opt.ignoreEditMode = true
     end
 
-    -- CVars are opt-in: ignored unless a saved default or the user unticks it.
     if opt.ignoreCVars == nil then
         opt.ignoreCVars = true
     end
     if opt.ignoreSystemCVars == nil then
         opt.ignoreSystemCVars = true
     end
-    -- So are chat windows.
     if opt.ignoreChat == nil then
         opt.ignoreChat = true
     end
@@ -1060,6 +1059,16 @@ local function CreateSettingMenu(opt, onChanged)
     end
 
     return menu
+end
+
+-- Exporting ignores nothing by default: whoever imports the profile chooses.
+local function CreateExportMenu(opt, onChanged)
+    for _, key in ipairs({ "ignoreEditMode", "ignoreCVars", "ignoreSystemCVars", "ignoreChat" }) do
+        if opt[key] == nil then
+            opt[key] = false
+        end
+    end
+    return CreateSettingMenu(opt, onChanged)
 end
 
 local function AllSettingMenuIgnored(opt)
@@ -1542,8 +1551,9 @@ local function DefaultIgnoreEqual(a, b)
     for k in pairs(b) do kinds[k] = true end
     for kind in pairs(kinds) do
         local x, y = DeepCopy(a[kind] or {}), DeepCopy(b[kind] or {})
-        CreateSettingMenu(x)
-        CreateSettingMenu(y)
+        local seed = kind == "export" and CreateExportMenu or CreateSettingMenu
+        seed(x)
+        seed(y)
         if not LooseEqual(x, y) then
             return false
         end
@@ -1732,7 +1742,8 @@ function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
             notCheckable = true,
         }
     }
-    tAppendAll(settings, CreateSettingMenu(self:GetIgnoreDefaults(kind), function(key, subkey)
+    local createMenu = kind == "export" and CreateExportMenu or CreateSettingMenu
+    tAppendAll(settings, createMenu(self:GetIgnoreDefaults(kind), function(key, subkey)
         self:ApplyIgnoreDefaults(kind, key, subkey)
     end))
 
@@ -1878,6 +1889,7 @@ do
             backupOpt.backupCVars = msg.cvar
             backupOpt.backupEditMode = changesEditMode
             backupOpt.ignoreChat = not changesChat
+            backupOpt.backupChat = changesChat
             local backup = MySlot:Export(backupOpt)
 
             if not backup then
@@ -2043,10 +2055,10 @@ do
         }
     }
 
-    tAppendAll(settings, CreateSettingMenu(actionOpt, UpdateExportButtonState))
+    tAppendAll(settings, CreateExportMenu(actionOpt, UpdateExportButtonState))
     tAppendAll(settings, CreateExportInfoMenu(actionOpt))
     ignoreDefaultTargets.export = { opt = actionOpt, onChanged = UpdateExportButtonState, reset = function()
-        ResetOpt(actionOpt, CreateSettingMenu)
+        ResetOpt(actionOpt, CreateExportMenu)
     end }
 
     UpdateExportButtonState()

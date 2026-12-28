@@ -116,6 +116,46 @@ T.describe("GUI", function()
         T.assert.is_true(clearItem(ui, CLEAR_TITLE, MySlot.L["Key Bindings"]):Find(MySlot.L["Keyboard"]).checked())
     end))
 
+    T.it("ignores nothing by default when exporting, and opt-in categories when importing", ci(function()
+        local L = MySlot.L
+        local optIn = { L["Edit Mode Layout"], L["CVars"], L["CVars (graphics, sound, hardware)"], L["Chat Windows"] }
+        local system, chat = MySlot.IsSystemCVarSupported, MySlot.IsChatSupported
+        MySlot.IsSystemCVarSupported = function() return true end
+        MySlot.IsChatSupported = MySlot.IsSystemCVarSupported
+        local ok, err = pcall(function()
+            local ui = MySlot.guiHarness(MySlot)
+            local function check(expected)
+                for _, item in ipairs(ui.menu.children) do
+                    if item.checked and not expected then
+                        T.assert.is_false(item.checked() or false, item.text)
+                    end
+                end
+                for _, text in ipairs(optIn) do
+                    T.assert.equal(expected, ui.menu:Find(text).checked(), text)
+                end
+            end
+            ui.exportArrow.scripts.OnClick(ui.exportArrow)
+            check(false)
+            ui.importArrow.scripts.OnClick(ui.importArrow)
+            check(true)
+            ui.addon:ShowIgnoreDefaultsMenu("export")
+            check(false)
+            ui.addon:ShowIgnoreDefaultsMenu("import")
+            check(true)
+
+            -- Saved defaults win, and switching scope brings the built-in ones back.
+            ui.MyslotAccountSettings.defaultIgnore = { export = { ignoreChat = true } }
+            ui.addon:ApplyIgnoreDefaults("export")
+            ui.exportArrow.scripts.OnClick(ui.exportArrow)
+            T.assert.is_true(ui.menu:Find(L["Chat Windows"]).checked())
+            ui.addon:SetCharacterDefaults(true)
+            ui.exportArrow.scripts.OnClick(ui.exportArrow)
+            check(false)
+        end)
+        MySlot.IsSystemCVarSupported, MySlot.IsChatSupported = system, chat
+        if not ok then error(err, 0) end
+    end))
+
     T.it("switches the dropdowns between account-wide and character defaults", ci(function(ui)
         local macro = _G.MACRO or "MACRO"
         local account = _G.GENERAL_MACROS or "GENERAL_MACROS"
