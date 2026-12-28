@@ -2047,6 +2047,40 @@ do
 end
 -- }}}
 
+local function IsEmptyTable(t)
+    return (t == nil) or (next(t) == nil)
+end
+
+-- True when msg holds nothing an import could restore.
+local function IsEmptyProfile(msg)
+    return IsEmptyTable(msg.slot) and IsEmptyTable(msg.bind) and IsEmptyTable(msg.macro)
+        and IsEmptyTable(msg.clickBinding)
+        and IsEmptyTable(msg.cvar)
+        and MySlot:IsEmptyChat(msg.chat)
+        and IsEmptyTable(msg.petslot)
+        and msg.editMode == nil
+        and (msg.cooldownManager == nil or msg.cooldownManager == "")
+end
+
+-- The game lists its two stock bindings (left click targets, right click opens the
+-- menu) even for players who never set up click casting.
+local function IsDefaultClickBindings(bindings)
+    if #bindings ~= 2 then
+        return false
+    end
+    local INTERACTION_TYPE = (Enum and Enum.ClickBindingType and Enum.ClickBindingType.Interaction) or 3
+    local interactions = Enum and Enum.ClickBindingInteraction or { Target = 1, OpenContextMenu = 2 }
+    local stock = { LeftButton = interactions.Target, RightButton = interactions.OpenContextMenu }
+    for _, c in ipairs(bindings) do
+        if c.type ~= INTERACTION_TYPE or c.modifiers ~= 0 or stock[c.button] ~= c.actionID then
+            return false
+        end
+        stock[c.button] = nil
+    end
+    return true
+end
+
+-- opt.allowEmpty: return a text even when there is nothing worth exporting.
 function MySlot:Export(opt)
     -- Exporting picks up and puts back macro slots (GetSlotInfo), which is
     -- protected while in combat.
@@ -2172,6 +2206,19 @@ function MySlot:Export(opt)
         if not msg.chat and opt.backupChat then return nil end
     end
 
+    if not opt.allowEmpty then
+        local clickBinding = msg.clickBinding
+        if IsDefaultClickBindings(clickBinding) then
+            msg.clickBinding = {}
+        end
+        local empty = IsEmptyProfile(msg)
+        msg.clickBinding = clickBinding
+        if empty then
+            self:Print(L["Nothing to export: everything selected is empty or at its default"])
+            return nil
+        end
+    end
+
     local ct = msg:Serialize()
     local t = { MYSLOT_VER, 86, 04, 22, 0, 0, 0, 0 }
     MergeTable(t, StringToTable(ct))
@@ -2230,10 +2277,6 @@ function MySlot:Export(opt)
 
     return s
     -- }}}
-end
-
-local function IsEmptyTable(t)
-    return (t == nil) or (next(t) == nil)
 end
 
 -- Strip comments, base64-decode and verify the CRC32 of an export string.
@@ -2298,13 +2341,7 @@ function MySlot:Import(text, opt)
 
     local msg = _MySlot.Charactor():Parse(ct)
 
-    if IsEmptyTable(msg.slot) and IsEmptyTable(msg.bind) and IsEmptyTable(msg.macro)
-        and IsEmptyTable(msg.clickBinding)
-        and IsEmptyTable(msg.cvar)
-        and self:IsEmptyChat(msg.chat)
-        and IsEmptyTable(msg.petslot)
-        and msg.editMode == nil
-        and (msg.cooldownManager == nil or msg.cooldownManager == "") and not force then
+    if IsEmptyProfile(msg) and not force then
         MySlot:Print(L["Nothing to import"])
         return
     end

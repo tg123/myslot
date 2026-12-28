@@ -12,6 +12,7 @@ local function options(selected)
         ignoreCooldownManager = true,
         ignoreClickBindings = true,
         ignoreCVars = selected,
+        allowEmpty = true,
     }
     for i = 1, 15 do opt.ignoreActionBars[i] = true end
     return opt

@@ -8,6 +8,7 @@ local function full_opt()
         ignoreMacros = {},
         ignoreBinding = false,
         ignorePetActionBar = true, -- avoid pet APIs we don't stub
+        allowEmpty = true,
     }
 end
 
@@ -511,6 +512,42 @@ T.describe("Export/Import round-trip", function()
         Host.reset()
         local msg2 = MySlot:Import(MySlot:Export(full_opt()), { force = true })
         T.assert.equal(0, len(msg2.clickBinding))
+    end)
+
+    T.it("doesn't export a text without content", function()
+        if Host.in_wow then T.skip("CI-only (stub-backed)") end
+        local target = { type = 3, actionID = 1, button = "LeftButton", modifiers = 0 }
+        local menu = { type = 3, actionID = 2, button = "RightButton", modifiers = 0 }
+        local opt = full_opt()
+        opt.allowEmpty = nil
+
+        local function export(bindings)
+            Host.reset()
+            _G.WowStub.click_bindings = bindings
+            local text = MySlot:Export(opt)
+            local notice = table.concat(_G.WowStub.printed, "\n"):find("Nothing to export", 1, true)
+            T.assert.equal(text == nil, notice ~= nil)
+            return text
+        end
+
+        T.assert.equal(nil, export({}))
+        -- What the game lists for someone who never set up click casting.
+        T.assert.equal(nil, export({ target, menu }))
+        T.assert.equal(nil, export({ menu, target }))
+
+        local spell = { type = 1, actionID = 17116, button = "LeftButton", modifiers = 1 }
+        local shifted = { type = 3, actionID = 1, button = "LeftButton", modifiers = 1 }
+        local swapped = { type = 3, actionID = 2, button = "LeftButton", modifiers = 0 }
+        T.assert.not_nil(export({ target }))
+        T.assert.not_nil(export({ target, menu, spell }))
+        T.assert.not_nil(export({ shifted, menu }))
+        T.assert.not_nil(export({ swapped, menu }))
+
+        -- The stock bindings still go along with other content.
+        Host.reset()
+        Host.set_action(1, "spell", 100)
+        _G.WowStub.click_bindings = { target, menu }
+        T.assert.equal(2, len(MySlot:Import(MySlot:Export(opt), {}).clickBinding))
     end)
 
     T.it("Clear CLICKBINDING resets the profile", function()
