@@ -48,7 +48,7 @@ Options that a game version doesn't support are hidden automatically.
 Everything is exported by default. To leave something out, such as your graphics settings or character name, open the
 arrow menu beside **Export** and check it under **IGNORE**, or check it in the default IGNORE menu for export in the
 Myslot options panel to leave it out every time. CVars, chat windows or an Edit Mode layout that can't be read are left
-out with a message.
+out with a message. If everything selected is empty or at its default, there is nothing to share and no text is made.
 
 ### Import
 

@@ -61,6 +61,17 @@ T.describe("GUI", function()
         T.assert.is_true(#cleared > 0)
     end))
 
+    T.it("imports even when there is nothing to back up", ci(function(ui)
+        local recovered = false
+        ui.addon.Import = function() return {} end
+        ui.addon.IsTalentStringSupported = function() return false end
+        ui.addon.RecoverData = function() recovered = true end
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.is_true(recovered)
+        T.assert.equal(1, #ui.MyslotExports.backups)
+    end))
+
     T.it("backs up categories selected for CLEAR even when the import ignores them", ci(function(ui)
         local exported, recovered
         ui.addon.Import = function() return {} end

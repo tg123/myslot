@@ -13,6 +13,7 @@ local function options(ignoreChat)
         ignoreCooldownManager = true,
         ignoreClickBindings = true,
         ignoreChat = ignoreChat,
+        allowEmpty = true,
     }
     for i = 1, 15 do opt.ignoreActionBars[i] = true end
     return opt

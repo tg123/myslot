@@ -1890,6 +1890,7 @@ do
             backupOpt.backupEditMode = changesEditMode
             backupOpt.ignoreChat = not changesChat
             backupOpt.backupChat = changesChat
+            backupOpt.allowEmpty = true
             local backup = MySlot:Export(backupOpt)
 
             if not backup then
