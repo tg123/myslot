@@ -14,15 +14,10 @@ jobs:
     - name: Create Package
       uses: BigWigsMods/packager@master
       with:
-        args: ${{ github.event_name == 'pull_request' && '-S -d' || '-S' }}
-      env:
-        CF_API_KEY: ${{ secrets.CF_API_KEY }}
-        WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+        args: -S -d # no upload until the package is checked
 
     # Checks what players get: version filled in, ignored files left out.
-    # A release is already uploaded at this point, so there it only reports.
     - name: Check packaged addon with wowlua-ls
-      continue-on-error: ${{ github.event_name != 'pull_request' }}
       env:
         # Releases are frequent and can add checks, so pin one. The checksum is
         # in the release's checksums.txt.
@@ -53,3 +48,14 @@ jobs:
         cp .wowluarc.json "$package/Myslot/" # the packager leaves out dotfiles
         "$binary" check "$package/Myslot"
         exit "$missing"
+
+    # The packager can't upload an existing zip, so this builds it again from
+    # the same commit.
+    - name: Upload Package
+      if: github.event_name == 'push'
+      uses: BigWigsMods/packager@master
+      with:
+        args: -S
+      env:
+        CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
