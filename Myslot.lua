@@ -2162,7 +2162,7 @@ function MySlot:Export(opt)
     end
 
     local cvarKinds = self:GetCVarKinds(opt)
-    if cvarKinds then
+    if cvarKinds and self:IsCVarSupported() then
         msg.cvar = self:GetCVars(cvarKinds, opt.backupCVars)
         if not msg.cvar then return nil end
     end
