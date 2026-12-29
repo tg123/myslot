@@ -281,6 +281,150 @@ local function start(onDone)
     return MySlot:ApplyTalentString(RETAIL_TALENT, onDone)
 end
 
+T.describe("Talents in the profile", function()
+    -- Everything but the talents left out, so nothing else needs stubs.
+    local function options()
+        local bars = {}
+        for i = 1, 15 do bars[i] = true end
+        return {
+            ignoreActionBars = bars,
+            ignoreMacros = { ACCOUNT = true, CHARACTOR = true },
+            ignoreBinding = true,
+            ignorePetActionBar = true,
+            ignoreCooldownManager = true,
+            ignoreClickBindings = true,
+        }
+    end
+
+    local function with_talents(fn)
+        with_fakes(function()
+            Host.reset()
+            _G.PlayerSpellsFrame_LoadUI = function() end
+            -- The player's own talents, unlike those of the profile.
+            fake.contents[RETAIL_TALENT] = { { isNodeSelected = true } }
+            fn(assert(MySlot:Export(options())))
+        end)
+    end
+
+    local function without_headers(text)
+        return (text:gsub("#[^\n]*\n", ""))
+    end
+
+    local function recover(text, actionOpt, force)
+        fake.exportString = "mine"
+        fake.imported = nil
+        _G.WowStub.printed = {}
+        local msg = assert(MySlot:Import(text, { force = force }))
+        MySlot:RecoverData(msg, { actionOpt = actionOpt, force = force })
+        if fake.imported then
+            fire("TRAIT_CONFIG_CREATED", { ID = 13, name = "Myslot", type = 1 })
+        end
+        return table.concat(_G.WowStub.printed, "\n")
+    end
+
+    T.it("are part of the payload, which wins over the header", function()
+        with_talents(function(text)
+            local payload = without_headers(text)
+            T.assert.equal(nil, MySlot:ParseTalentString(payload))
+            T.assert.same({ RETAIL_TALENT, UnitLevel("player") }, { MySlot:GetProfileTalent(payload) })
+            T.assert.equal(RETAIL_TALENT, MySlot:Import(payload, {}).talent.loadout)
+
+            local other = RETAIL_TALENT:reverse()
+            T.assert.equal(RETAIL_TALENT, (MySlot:GetProfileTalent("# " .. TALENTS .. ": " .. other .. "\n" .. payload)))
+            -- A damaged payload can't be trusted, so there is only the header.
+            T.assert.equal(other, (MySlot:GetProfileTalent("# " .. TALENTS .. ": " .. other .. "\nAAAA" .. payload)))
+
+            local opt = options()
+            opt.ignoreTalent, opt.allowEmpty = true, true
+            T.assert.equal(nil, MySlot:GetProfileTalent((MySlot:Export(opt))))
+        end)
+    end)
+
+    T.it("leave the classic point spread out of the payload", function()
+        with_talents(function()
+            local original = MySlot.GetTalentString
+            MySlot.GetTalentString = function() return "0/21/50" end
+            local opt = options()
+            opt.allowEmpty = true
+            local text = MySlot:Export(opt)
+            opt.allowEmpty = nil
+            local nothing = MySlot:Export(opt)
+            MySlot.GetTalentString = original
+
+            T.assert.is_true(text:find("0/21/50", 1, true) ~= nil)
+            T.assert.equal(nil, MySlot:Import(text, { force = true }).talent)
+            T.assert.equal(nil, nothing)
+        end)
+    end)
+
+    T.it("import as the Myslot loadout, also from the header of an older profile", function()
+        with_talents(function(text)
+            Host.set_action(1, "spell", 100)
+            recover(text, options())
+            T.assert.equal(RETAIL_TALENT, fake.imported.importString)
+            T.assert.same({}, fake.touched)
+
+            local opt = options()
+            opt.ignoreActionBars, opt.ignoreTalent = {}, true
+            local old = MySlot:Export(opt)
+            T.assert.equal(nil, MySlot:Import(old, {}).talent)
+            opt.ignoreTalent = nil
+            recover("# " .. TALENTS .. ": " .. RETAIL_TALENT .. "\n" .. old, opt)
+            T.assert.equal(RETAIL_TALENT, fake.imported.importString)
+        end)
+    end)
+
+    T.it("are not imported when ignored, already in use or for another spec", function()
+        with_talents(function(text)
+            local opt = options()
+            opt.ignoreTalent = true
+            T.assert.is_true(recover(text, opt):find("Nothing to import", 1, true) ~= nil)
+            T.assert.equal(nil, fake.imported)
+
+            fake.header.spec = 103
+            T.assert.is_true(recover(text, options()):find("These talents are for Spec103", 1, true) ~= nil)
+            T.assert.equal(nil, fake.imported)
+
+            fake.header.spec = 102
+            fake.contents.mine = fake.contents[RETAIL_TALENT]
+            T.assert.is_true(recover(text, options()):find("Talents match", 1, true) ~= nil)
+            T.assert.equal(nil, fake.imported)
+        end)
+    end)
+
+    T.it("leave the action bars alone when the profile has nothing else", function()
+        with_talents(function(text)
+            Host.set_action(1, "spell", 100)
+            local savedPickup, savedClear, cleared = _G.PickupAction, _G.ClearCursor, 0
+            _G.PickupAction = function() cleared = cleared + 1 end
+            _G.ClearCursor = function() end
+            local opt = options()
+            opt.ignoreActionBars = {}
+            local ok, err = pcall(function()
+                recover(text, opt)
+                T.assert.not_nil(fake.imported)
+                T.assert.equal(0, cleared)
+
+                -- Force Import still imports the empty bars.
+                recover(text, opt, true)
+                T.assert.equal(1, cleared)
+            end)
+            _G.PickupAction, _G.ClearCursor = savedPickup, savedClear
+            if not ok then error(err, 0) end
+        end)
+    end)
+
+    T.it("are nothing to import where the game can't import them", function()
+        with_talents(function(text)
+            local savedInterface = _G.WowStub.interface_version
+            _G.WowStub.interface_version = 16001
+            local msg = MySlot:Import(text, {})
+            _G.WowStub.interface_version = savedInterface
+            T.assert.equal(nil, msg)
+        end)
+    end)
+end)
+
 T.describe("Viewing talents on WoW Forever", function()
     local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     -- A real export: version 2, spec 1485 (hunter).

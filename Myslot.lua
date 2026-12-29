@@ -510,6 +510,7 @@ end
 -- profile exported by a client running another language falls back to the
 -- first header value that looks like a loadout string. Returns nil when the
 -- profile carries none, including the "x/y/z" point spread of classic exports.
+-- Only older profiles need this, see MySlot:GetProfileTalent.
 function MySlot:ParseTalentString(text)
     if type(text) ~= "string" then
         return nil
@@ -569,7 +570,7 @@ local LOADOUT_HEADER_BITS = 8 + 16 + 128
 -- whether they were saved from another version of the talent tree. Returns nil
 -- and a localized error message when they can't be shown.
 function MySlot:GetTalentLink(text)
-    local str = self:ParseTalentString(text)
+    local str, level = self:GetProfileTalent(text)
     if not str or not self:IsTalentViewSupported() then
         return nil, L["No talent string in this profile"]
     end
@@ -596,8 +597,8 @@ function MySlot:GetTalentLink(text)
         differs = differs or saved ~= value
     end
 
-    local level = ParseProfileLevel(text) or UnitLevel("player")
-    local link = ("|cff4e96f7|Htalentbuild:%d:%d:%s|h[%s]|h|r"):format(specID, level, str, L["View talents"])
+    local link = ("|cff4e96f7|Htalentbuild:%d:%d:%s|h[%s]|h|r"):format(specID, level or UnitLevel("player"), str,
+        L["View talents"])
     return link, hasHash and differs
 end
 -- }}}
@@ -1169,6 +1170,42 @@ function MySlot:ApplyTalentString(str, onDone)
         ImportPendingTalentLoadout(pending)
     end)
 
+    return true
+end
+
+-- ApplyTalentString that tells the player how it went. onDone() is always
+-- called, possibly before this returns.
+function MySlot:SaveTalentLoadout(str, onDone)
+    local _, _, reason = self:CheckTalentString(str)
+
+    local function Done(ok, err)
+        if ok then
+            self:Print(L["Talent loadout 'Myslot' is ready. Open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'."])
+            if reason == "outdated" then
+                self:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
+            end
+        else
+            self:Print(L["Failed to apply talents"] .. (err and err ~= "" and (": " .. err) or ""))
+        end
+        if onDone then
+            onDone()
+        end
+    end
+
+    local started, err = self:ApplyTalentString(str, Done)
+    if not started then
+        Done(false, err)
+    end
+end
+
+-- Imports a profile's talents as the "Myslot" loadout. Returns false when the
+-- player already uses them.
+function MySlot:ImportTalents(talent)
+    local mine = self:GetTalentString()
+    if mine and self:IsSameTalentString(talent.loadout, mine) then
+        return false
+    end
+    self:SaveTalentLoadout(talent.loadout)
     return true
 end
 -- }}}
@@ -2131,8 +2168,8 @@ local function IsEmptyTable(t)
     return (t == nil) or (next(t) == nil)
 end
 
--- True when msg holds nothing an import could restore.
-local function IsEmptyProfile(msg)
+-- True when msg holds nothing an import could restore, except maybe talents.
+local function IsEmptyExceptTalents(msg)
     return IsEmptyTable(msg.slot) and IsEmptyTable(msg.bind) and IsEmptyTable(msg.macro)
         and IsEmptyTable(msg.clickBinding)
         and IsEmptyTable(msg.cvar)
@@ -2140,6 +2177,11 @@ local function IsEmptyProfile(msg)
         and IsEmptyTable(msg.petslot)
         and msg.editMode == nil
         and (msg.cooldownManager == nil or msg.cooldownManager == "")
+end
+
+-- True when msg holds nothing an import could restore.
+local function IsEmptyProfile(msg)
+    return msg.talent == nil and IsEmptyExceptTalents(msg)
 end
 
 -- The game lists its two stock bindings (left click targets, right click opens the
@@ -2286,16 +2328,27 @@ function MySlot:Export(opt)
         if not msg.chat and opt.backupChat then return nil end
     end
 
+    local talent = not opt.ignoreTalent and self:GetTalentString()
+    -- Not the "x/y/z" point spread of classic, which nothing can import.
+    if talent and IsLoadoutString(talent) then
+        msg.talent = _MySlot.Talent()
+        msg.talent.loadout = talent
+        msg.talent.level = UnitLevel("player")
+    end
+
     if not opt.allowEmpty then
         local clickBinding = msg.clickBinding
         if IsDefaultClickBindings(clickBinding) then
             msg.clickBinding = {}
         end
-        local empty = IsEmptyProfile(msg)
-        msg.clickBinding = clickBinding
-        if empty then
+        if IsEmptyProfile(msg) then
             self:Print(L["Nothing to export: everything selected is empty or at its default"])
             return nil
+        end
+        -- With just talents, leave the stock click bindings out: importing them
+        -- would clear the action bars too, see RecoverData.
+        if not IsEmptyExceptTalents(msg) then
+            msg.clickBinding = clickBinding
         end
     end
 
@@ -2313,8 +2366,6 @@ function MySlot:Export(opt)
     -- }}}
 
     -- {{{ OUTPUT
-    local talent = not opt.ignoreTalent and MySlot:GetTalentString()
-
     local s = ""
     s = "# --------------------" .. MYSLOT_LINE_SEP .. s
     s = "# " .. L["Feedback"] .. "  farmer1992@gmail.com" .. MYSLOT_LINE_SEP .. s
@@ -2389,6 +2440,50 @@ function MySlot:IsValidExportText(text)
     return s ~= nil and crcOk
 end
 
+local function ParsePayload(s)
+    local ct = {}
+    for i = 9, #s do
+        ct[#ct + 1] = s[i]
+    end
+    return _MySlot.Charactor():Parse(TableToString(ct))
+end
+
+-- The talents in a decoded profile (msg may be nil). Older profiles only have
+-- them in the "# Talents: ..." header.
+local function ProfileTalent(msg, text)
+    local talent = msg and msg.talent
+    if talent and talent.loadout and IsLoadoutString(talent.loadout) then
+        return talent
+    end
+    local loadout = MySlot:ParseTalentString(text)
+    if not loadout then
+        return nil
+    end
+    talent = _MySlot.Talent()
+    talent.loadout = loadout
+    talent.level = ParseProfileLevel(text)
+    return talent
+end
+
+-- Loadout string and character level of the talents in an exported profile, or
+-- nil. Remembers the last text, the talent row asks for the same one repeatedly.
+local lastTalentText, lastTalent
+function MySlot:GetProfileTalent(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    if text ~= lastTalentText then
+        local ok, msg = pcall(function()
+            local s, crcOk = DecodeImportText(text)
+            return s and crcOk and ParsePayload(s) or nil
+        end)
+        lastTalentText, lastTalent = text, ProfileTalent(ok and msg or nil, text)
+    end
+    if lastTalent then
+        return lastTalent.loadout, lastTalent.level
+    end
+end
+
 function MySlot:Import(text, opt)
     if InCombatLockdown() then
         MySlot:Print(L["You can't import while in combat"])
@@ -2413,15 +2508,11 @@ function MySlot:Import(text, opt)
         end
     end
 
-    local ct = {}
-    for i = 9, #s do
-        ct[#ct + 1] = s[i]
-    end
-    ct = TableToString(ct)
+    local msg = ParsePayload(s)
+    msg.talent = ProfileTalent(msg, text)
 
-    local msg = _MySlot.Charactor():Parse(ct)
-
-    if IsEmptyProfile(msg) and not force then
+    local empty = IsEmptyProfile(msg) or (IsEmptyExceptTalents(msg) and not self:IsTalentStringSupported())
+    if empty and not force then
         MySlot:Print(L["Nothing to import"])
         return
     end
@@ -3901,6 +3992,19 @@ function MySlot:RecoverData(msg, opt)
         return
     end
 
+    local talent = not opt.actionOpt.ignoreTalent and self:IsTalentStringSupported() and msg.talent or nil
+
+    -- A profile with just talents says nothing about the action bars, so don't
+    -- clear them like the import of any other profile clears its unused slots.
+    if msg.talent and IsEmptyExceptTalents(msg) and not opt.force then
+        if not talent then
+            MySlot:Print(L["Nothing to import"])
+        elseif not self:ImportTalents(talent) then
+            MySlot:Print(L["Talents match"])
+        end
+        return
+    end
+
     -- {{{ Cache Spells
     --cache spells
     local spellOverride = CreateSpellOverrideMap()
@@ -4259,6 +4363,11 @@ function MySlot:RecoverData(msg, opt)
 
     if opt.actionOpt.ignoreChat == false and not self:IsEmptyChat(msg.chat) and self:IsChatSupported() then
         self:ApplyChat(msg.chat)
+    end
+
+
+    if talent then
+        self:ImportTalents(talent)
     end
 
 

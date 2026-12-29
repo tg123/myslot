@@ -624,6 +624,7 @@ T.describe("Edit Mode layouts", function()
         local ui = MySlot.guiHarness(MySlot)
         local opt = options(nil)
         opt.ignoreBindings = { KEYBOARD = true, GAMEPAD = true }
+        opt.ignoreTalent = true
         local found
         for _, item in ipairs(ui.createMenu(opt)) do
             if item.text == label then found = item end

@@ -20,6 +20,7 @@ local t = {
    {75},
    {82},
    {87},
+   {92},
    ["Bind"]={6},
    ["Slot"]={4},
    ["Macro"]={5},
@@ -32,6 +33,7 @@ local t = {
    ["ChatColor"]={75},
    ["EditMode"]={82},
    ["EditModeSystem"]={87},
+   ["Talent"]={92},
 },
 -- Table: {3}
 {
@@ -75,6 +77,7 @@ local t = {
    {48},
    {52},
    {81},
+   {91},
    {19},
    {20},
    ["ver"]={19},
@@ -88,6 +91,7 @@ local t = {
    ["cvar"]={48},
    ["chat"]={52},
    ["editMode"]={81},
+   ["talent"]={91},
 },
 -- Table: {9}
 {
@@ -782,6 +786,43 @@ local t = {
 {
    ["ftype"]="string",
    ["name"]="name",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=2,
+},
+-- Table: {91}
+{
+   ["ftype"]="Talent",
+   ["name"]="talent",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=10,
+},
+-- Table: {92}
+{
+   ["fields"]={93},
+   ["name"]="Talent",
+   [".type"]="message",
+},
+-- Table: {93}
+{
+   {94},
+   {95},
+   ["loadout"]={94},
+   ["level"]={95},
+},
+-- Table: {94}
+{
+   ["ftype"]="string",
+   ["name"]="loadout",
+   [".type"]="field",
+   ["rule"]="optional",
+   ["tag"]=1,
+},
+-- Table: {95}
+{
+   ["ftype"]="uint32",
+   ["name"]="level",
    [".type"]="field",
    ["rule"]="optional",
    ["tag"]=2,
