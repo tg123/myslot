@@ -1199,13 +1199,13 @@ function MySlot:SaveTalentLoadout(str, onDone)
 end
 
 -- Imports a profile's talents as the "Myslot" loadout. Returns false when the
--- player already uses them.
-function MySlot:ImportTalents(talent)
+-- player already uses them; otherwise calls onDone as SaveTalentLoadout does.
+function MySlot:ImportTalents(talent, onDone)
     local mine = self:GetTalentString()
     if mine and self:IsSameTalentString(talent.loadout, mine) then
         return false
     end
-    self:SaveTalentLoadout(talent.loadout)
+    self:SaveTalentLoadout(talent.loadout, onDone)
     return true
 end
 -- }}}
@@ -2515,7 +2515,19 @@ function MySlot:Import(text, opt)
     end
 
     local msg = ParsePayload(s)
+    local older = msg.talent == nil
     msg.talent = ProfileTalent(msg, text)
+
+    -- Older profiles with just talents still list the stock click bindings, which
+    -- Export leaves out now. With the talents in the payload it is a backup of
+    -- empty action bars, which has to clear them again.
+    local clickBinding = msg.clickBinding
+    if older and msg.talent and not force and clickBinding and IsDefaultClickBindings(clickBinding) then
+        msg.clickBinding = nil
+        if not IsEmptyExceptTalents(msg) then
+            msg.clickBinding = clickBinding
+        end
+    end
 
     local empty = IsEmptyProfile(msg) or (IsEmptyExceptTalents(msg) and not self:IsTalentStringSupported())
     if empty and not force then
@@ -4371,8 +4383,21 @@ function MySlot:RecoverData(msg, opt)
     end
 
 
-    if talent then
-        self:ImportTalents(talent)
+    -- Offers the reloads once both the import and the talents are done, in either
+    -- order: reloading while the "Myslot" loadout is being replaced would lose it.
+    local unfinished = talent and 2 or 1
+    local function OfferReloads()
+        unfinished = unfinished - 1
+        if unfinished > 0 then
+            return
+        end
+        local prompted = MySlot:AnnounceCooldownManagerPending()
+        prompted = MySlot:AnnounceEditModePending(prompted) or prompted
+        MySlot:AnnounceChatPending(prompted)
+    end
+
+    if talent and not self:ImportTalents(talent, OfferReloads) then
+        OfferReloads()
     end
 
 
@@ -4388,9 +4413,7 @@ function MySlot:RecoverData(msg, opt)
         MySlot:Print(L["All slots were restored"])
     end
     -- The layouts are already saved at this point, even when the CVars were stopped.
-    local prompted = MySlot:AnnounceCooldownManagerPending()
-    prompted = MySlot:AnnounceEditModePending(prompted) or prompted
-    MySlot:AnnounceChatPending(prompted)
+    OfferReloads()
 end
 
 function MySlot:Clear(what, opt)

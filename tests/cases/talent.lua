@@ -414,6 +414,88 @@ T.describe("Talents in the profile", function()
         end)
     end)
 
+    T.it("are all there is in an older profile with just the stock click bindings", function()
+        with_talents(function()
+            local target = { type = 3, actionID = 1, button = "LeftButton", modifiers = 0 }
+            local menu = { type = 3, actionID = 2, button = "RightButton", modifiers = 0 }
+            local shifted = { type = 3, actionID = 1, button = "LeftButton", modifiers = 1 }
+            local opt = options()
+            opt.ignoreClickBindings, opt.allowEmpty = nil, true
+
+            local function import(bindings, older, force)
+                _G.WowStub.click_bindings = bindings
+                opt.ignoreTalent = older
+                local text = MySlot:Export(opt)
+                if older then
+                    text = "# " .. TALENTS .. ": " .. RETAIL_TALENT .. "\n" .. text
+                end
+                local msg = MySlot:Import(text, { force = force })
+                T.assert.equal(RETAIL_TALENT, msg.talent.loadout)
+                return MySlot:IsTalentOnlyImport(msg, force), #(msg.clickBinding or {})
+            end
+
+            local saved = _G.WowStub.click_bindings
+            local ok, err = pcall(function()
+                T.assert.same({ true, 0 }, { import({ target, menu }, true) })
+                T.assert.same({ false, 2 }, { import({ shifted, menu }, true) })
+                T.assert.same({ false, 2 }, { import({ target, menu }, true, true) })
+                -- The backup of empty action bars has to clear them again.
+                T.assert.same({ false, 2 }, { import({ target, menu }, false) })
+
+                opt.ignoreActionBars = {}
+                Host.set_action(1, "spell", 100)
+                T.assert.same({ false, 2 }, { import({ target, menu }, true) })
+            end)
+            _G.WowStub.click_bindings = saved
+            if not ok then error(err, 0) end
+        end)
+    end)
+
+    T.it("hold back the reload prompts until they are saved", function()
+        with_talents(function()
+            Host.set_action(1, "spell", 100)
+            local opt = options()
+            opt.ignoreActionBars = {}
+            local text = MySlot:Export(opt)
+
+            local names = { "AnnounceCooldownManagerPending", "AnnounceEditModePending", "AnnounceChatPending" }
+            local original, calls = {}, {}
+            for i, name in ipairs(names) do
+                original[name], calls[i] = MySlot[name], 0
+                MySlot[name] = function() calls[i] = calls[i] + 1 end
+            end
+            local function count() return { calls[1], calls[2], calls[3] } end
+
+            local deleting, creating, saved, refused, inUse
+            local ok, err = pcall(function()
+                -- With timers, the old loadout's delete stays pending.
+                _G.C_Timer = { After = function() end }
+                recover(text, options())
+                deleting = count()
+                fire("TRAIT_CONFIG_DELETED", 11)
+                creating = count()
+                fire("TRAIT_CONFIG_CREATED", { ID = 13, name = "Myslot", type = 1 })
+                saved = count()
+
+                fake.windowShown = true
+                recover(text, options())
+                refused = count()
+
+                fake.contents.mine = fake.contents[RETAIL_TALENT]
+                recover(text, options())
+                inUse = count()
+            end)
+            for _, name in ipairs(names) do MySlot[name] = original[name] end
+            if not ok then error(err, 0) end
+
+            T.assert.same({ 0, 0, 0 }, deleting)
+            T.assert.same({ 0, 0, 0 }, creating)
+            T.assert.same({ 1, 1, 1 }, saved)
+            T.assert.same({ 2, 2, 2 }, refused)
+            T.assert.same({ 3, 3, 3 }, inUse)
+        end)
+    end)
+
     T.it("are nothing to import where the game can't import them", function()
         with_talents(function(text)
             local savedInterface = _G.WowStub.interface_version
