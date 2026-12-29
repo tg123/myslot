@@ -510,6 +510,7 @@ end
 -- profile exported by a client running another language falls back to the
 -- first header value that looks like a loadout string. Returns nil when the
 -- profile carries none, including the "x/y/z" point spread of classic exports.
+-- Only older profiles need this, see MySlot:GetProfileTalent.
 function MySlot:ParseTalentString(text)
     if type(text) ~= "string" then
         return nil
@@ -537,6 +538,70 @@ function MySlot:ParseTalentString(text)
 
     return guess
 end
+
+-- {{{ View talents
+-- WoW Forever's talent window has no loadout list, so there is nothing to
+-- import a loadout string into. It can still show one, read-only, when the
+-- player clicks a talent build link in chat. Only that click may open it:
+-- anything addon code makes the talent window do runs tainted (#157).
+function MySlot:IsTalentViewSupported()
+    return not self:IsTalentStringSupported() and PlayerSpellsFrame_LoadUI ~= nil
+        and C_ClassTalents ~= nil and C_ClassTalents.InitializeViewLoadout ~= nil
+end
+
+-- The character level in an exported profile's "# Level: ..." header, which is
+-- the only one with just a number. Its label is localized.
+local function ParseProfileLevel(text)
+    for line in text:gmatch("[^\r\n]+") do
+        local first = line:sub(1, 1)
+        if first ~= "#" and first ~= "@" and strtrim(line) ~= "" then
+            return nil
+        end
+        local level = line:match("^#[^:]*:%s*(%d+)%s*$")
+        if level then
+            return tonumber(level)
+        end
+    end
+end
+
+local LOADOUT_HEADER_BITS = 8 + 16 + 128
+
+-- Chat link that shows an exported profile's talents in the talent window, and
+-- whether they were saved from another version of the talent tree. Returns nil
+-- and a localized error message when they can't be shown.
+function MySlot:GetTalentLink(text)
+    local str, level = self:GetProfileTalent(text)
+    if not str or not self:IsTalentViewSupported() then
+        return nil, L["No talent string in this profile"]
+    end
+
+    -- Header: version, spec and tree hash (Blizzard_ClassTalentImportExport.lua).
+    local stream = ExportUtil.MakeImportDataStream(str)
+    if stream:GetNumberOfBits() < LOADOUT_HEADER_BITS then
+        return nil, LOADOUT_ERROR_BAD_STRING
+    end
+    if stream:ExtractValue(8) ~= C_Traits.GetLoadoutSerializationVersion() then
+        return nil, LOADOUT_ERROR_SERIALIZATION_VERSION_MISMATCH
+    end
+    local specID = stream:ExtractValue(16)
+    local treeID = C_ClassTalents.GetTraitTreeForSpec(specID)
+    if not treeID then
+        return nil, L["These talents are from another game version"]
+    end
+
+    -- Third-party sites may leave the hash empty.
+    local differs, hasHash = false, false
+    for _, value in ipairs(C_Traits.GetTreeHash(treeID)) do
+        local saved = stream:ExtractValue(8)
+        hasHash = hasHash or saved ~= 0
+        differs = differs or saved ~= value
+    end
+
+    local link = ("|cff4e96f7|Htalentbuild:%d:%d:%s|h[%s]|h|r"):format(specID, level or UnitLevel("player"), str,
+        L["View talents"])
+    return link, hasHash and differs
+end
+-- }}}
 
 -- {{{ Apply talent string (issue #129)
 -- Talents are loaded the same way Blizzard's own "Import Loadout" dialog does
@@ -575,9 +640,25 @@ local function GetTalentCodec()
     return talentCodec
 end
 
+-- The global versions are deprecated and don't exist on WoW Forever.
 local function CurrentSpecID()
-    local index = GetSpecialization and GetSpecialization()
-    return index and GetSpecializationInfo(index) or nil
+    local api = C_SpecializationInfo
+    local getSpec = api and api.GetSpecialization or GetSpecialization
+    local getInfo = api and api.GetSpecializationInfo or GetSpecializationInfo
+    local index = getSpec and getSpec()
+    return index and getInfo and getInfo(index) or nil
+end
+
+-- The config of the active talents. Like its talent window, WoW Forever falls
+-- back to the config of the active (dual) spec when there is no active one.
+local function CurrentTalentConfigID()
+    local configID = C_ClassTalents.GetActiveConfigID()
+    local api = C_SpecializationInfo
+    if not configID and not MySlot:IsTalentStringSupported()
+        and api and api.GetCombatConfigIDForSpecGroup and api.GetActiveSpecGroup then
+        configID = api.GetCombatConfigIDForSpecGroup(api.GetActiveSpecGroup())
+    end
+    return configID
 end
 
 local function IsTalentWindowShown()
@@ -600,7 +681,7 @@ function MySlot:GetActiveTalentString()
         return nil
     end
 
-    local configID = C_ClassTalents.GetActiveConfigID()
+    local configID = CurrentTalentConfigID()
     local specID = CurrentSpecID()
     local treeID = ActiveTreeID(configID, specID)
     if not (configID and specID and treeID) then
@@ -1089,6 +1170,42 @@ function MySlot:ApplyTalentString(str, onDone)
         ImportPendingTalentLoadout(pending)
     end)
 
+    return true
+end
+
+-- ApplyTalentString that tells the player how it went. onDone() is always
+-- called, possibly before this returns.
+function MySlot:SaveTalentLoadout(str, onDone)
+    local _, _, reason = self:CheckTalentString(str)
+
+    local function Done(ok, err)
+        if ok then
+            self:Print(L["Talent loadout 'Myslot' is ready. Open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'."])
+            if reason == "outdated" then
+                self:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
+            end
+        else
+            self:Print(L["Failed to apply talents"] .. (err and err ~= "" and (": " .. err) or ""))
+        end
+        if onDone then
+            onDone()
+        end
+    end
+
+    local started, err = self:ApplyTalentString(str, Done)
+    if not started then
+        Done(false, err)
+    end
+end
+
+-- Imports a profile's talents as the "Myslot" loadout. Returns false when the
+-- player already uses them; otherwise calls onDone as SaveTalentLoadout does.
+function MySlot:ImportTalents(talent, onDone)
+    local mine = self:GetTalentString()
+    if mine and self:IsSameTalentString(talent.loadout, mine) then
+        return false
+    end
+    self:SaveTalentLoadout(talent.loadout, onDone)
     return true
 end
 -- }}}
@@ -2051,8 +2168,8 @@ local function IsEmptyTable(t)
     return (t == nil) or (next(t) == nil)
 end
 
--- True when msg holds nothing an import could restore.
-local function IsEmptyProfile(msg)
+-- True when msg holds nothing an import could restore, except maybe talents.
+local function IsEmptyExceptTalents(msg)
     return IsEmptyTable(msg.slot) and IsEmptyTable(msg.bind) and IsEmptyTable(msg.macro)
         and IsEmptyTable(msg.clickBinding)
         and IsEmptyTable(msg.cvar)
@@ -2060,6 +2177,17 @@ local function IsEmptyProfile(msg)
         and IsEmptyTable(msg.petslot)
         and msg.editMode == nil
         and (msg.cooldownManager == nil or msg.cooldownManager == "")
+end
+
+-- True when msg holds nothing an import could restore.
+local function IsEmptyProfile(msg)
+    return msg.talent == nil and IsEmptyExceptTalents(msg)
+end
+
+-- A profile with just talents says nothing about the rest, so importing it must
+-- not clear anything, unless forced.
+function MySlot:IsTalentOnlyImport(msg, force)
+    return not force and msg.talent ~= nil and IsEmptyExceptTalents(msg)
 end
 
 -- The game lists its two stock bindings (left click targets, right click opens the
@@ -2206,16 +2334,27 @@ function MySlot:Export(opt)
         if not msg.chat and opt.backupChat then return nil end
     end
 
+    local talent = not opt.ignoreTalent and self:GetTalentString()
+    -- Not the "x/y/z" point spread of classic, which nothing can import.
+    if talent and IsLoadoutString(talent) then
+        msg.talent = _MySlot.Talent()
+        msg.talent.loadout = talent
+        msg.talent.level = UnitLevel("player")
+    end
+
     if not opt.allowEmpty then
         local clickBinding = msg.clickBinding
         if IsDefaultClickBindings(clickBinding) then
             msg.clickBinding = {}
         end
-        local empty = IsEmptyProfile(msg)
-        msg.clickBinding = clickBinding
-        if empty then
+        if IsEmptyProfile(msg) then
             self:Print(L["Nothing to export: everything selected is empty or at its default"])
             return nil
+        end
+        -- With just talents, leave the stock click bindings out: importing them
+        -- would clear the action bars too, see RecoverData.
+        if not IsEmptyExceptTalents(msg) then
+            msg.clickBinding = clickBinding
         end
     end
 
@@ -2233,8 +2372,6 @@ function MySlot:Export(opt)
     -- }}}
 
     -- {{{ OUTPUT
-    local talent = not opt.ignoreTalent and MySlot:GetTalentString()
-
     local s = ""
     s = "# --------------------" .. MYSLOT_LINE_SEP .. s
     s = "# " .. L["Feedback"] .. "  farmer1992@gmail.com" .. MYSLOT_LINE_SEP .. s
@@ -2309,6 +2446,50 @@ function MySlot:IsValidExportText(text)
     return s ~= nil and crcOk
 end
 
+local function ParsePayload(s)
+    local ct = {}
+    for i = 9, #s do
+        ct[#ct + 1] = s[i]
+    end
+    return _MySlot.Charactor():Parse(TableToString(ct))
+end
+
+-- The talents in a decoded profile (msg may be nil). Older profiles only have
+-- them in the "# Talents: ..." header.
+local function ProfileTalent(msg, text)
+    local talent = msg and msg.talent
+    if talent and talent.loadout and IsLoadoutString(talent.loadout) then
+        return talent
+    end
+    local loadout = MySlot:ParseTalentString(text)
+    if not loadout then
+        return nil
+    end
+    talent = _MySlot.Talent()
+    talent.loadout = loadout
+    talent.level = ParseProfileLevel(text)
+    return talent
+end
+
+-- Loadout string and character level of the talents in an exported profile, or
+-- nil. Remembers the last text, the talent row asks for the same one repeatedly.
+local lastTalentText, lastTalent
+function MySlot:GetProfileTalent(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    if text ~= lastTalentText then
+        local ok, msg = pcall(function()
+            local s, crcOk = DecodeImportText(text)
+            return s and crcOk and ParsePayload(s) or nil
+        end)
+        lastTalentText, lastTalent = text, ProfileTalent(ok and msg or nil, text)
+    end
+    if lastTalent then
+        return lastTalent.loadout, lastTalent.level
+    end
+end
+
 function MySlot:Import(text, opt)
     if InCombatLockdown() then
         MySlot:Print(L["You can't import while in combat"])
@@ -2333,15 +2514,23 @@ function MySlot:Import(text, opt)
         end
     end
 
-    local ct = {}
-    for i = 9, #s do
-        ct[#ct + 1] = s[i]
+    local msg = ParsePayload(s)
+    local older = msg.talent == nil
+    msg.talent = ProfileTalent(msg, text)
+
+    -- Older profiles with just talents still list the stock click bindings, which
+    -- Export leaves out now. With the talents in the payload it is a backup of
+    -- empty action bars, which has to clear them again.
+    local clickBinding = msg.clickBinding
+    if older and msg.talent and not force and clickBinding and IsDefaultClickBindings(clickBinding) then
+        msg.clickBinding = nil
+        if not IsEmptyExceptTalents(msg) then
+            msg.clickBinding = clickBinding
+        end
     end
-    ct = TableToString(ct)
 
-    local msg = _MySlot.Charactor():Parse(ct)
-
-    if IsEmptyProfile(msg) and not force then
+    local empty = IsEmptyProfile(msg) or (IsEmptyExceptTalents(msg) and not self:IsTalentStringSupported())
+    if empty and not force then
         MySlot:Print(L["Nothing to import"])
         return
     end
@@ -3821,6 +4010,18 @@ function MySlot:RecoverData(msg, opt)
         return
     end
 
+    local talent = not opt.actionOpt.ignoreTalent and self:IsTalentStringSupported() and msg.talent or nil
+
+    -- The import of any other profile clears its unused action slots.
+    if self:IsTalentOnlyImport(msg, opt.force) then
+        if not talent then
+            MySlot:Print(L["Nothing to import"])
+        elseif not self:ImportTalents(talent) then
+            MySlot:Print(L["Talents match"])
+        end
+        return
+    end
+
     -- {{{ Cache Spells
     --cache spells
     local spellOverride = CreateSpellOverrideMap()
@@ -4182,6 +4383,24 @@ function MySlot:RecoverData(msg, opt)
     end
 
 
+    -- Offers the reloads once both the import and the talents are done, in either
+    -- order: reloading while the "Myslot" loadout is being replaced would lose it.
+    local unfinished = talent and 2 or 1
+    local function OfferReloads()
+        unfinished = unfinished - 1
+        if unfinished > 0 then
+            return
+        end
+        local prompted = MySlot:AnnounceCooldownManagerPending()
+        prompted = MySlot:AnnounceEditModePending(prompted) or prompted
+        MySlot:AnnounceChatPending(prompted)
+    end
+
+    if talent and not self:ImportTalents(talent, OfferReloads) then
+        OfferReloads()
+    end
+
+
     local cvarKinds = self:GetCVarKinds(opt.actionOpt)
     local stopped = false
     if cvarKinds and not IsEmptyTable(msg.cvar) then
@@ -4194,9 +4413,7 @@ function MySlot:RecoverData(msg, opt)
         MySlot:Print(L["All slots were restored"])
     end
     -- The layouts are already saved at this point, even when the CVars were stopped.
-    local prompted = MySlot:AnnounceCooldownManagerPending()
-    prompted = MySlot:AnnounceEditModePending(prompted) or prompted
-    MySlot:AnnounceChatPending(prompted)
+    OfferReloads()
 end
 
 function MySlot:Clear(what, opt)

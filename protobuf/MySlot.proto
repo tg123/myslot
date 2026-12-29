@@ -17,6 +17,8 @@ message Charactor {
 
 	optional EditMode editMode = 9;
 
+	optional Talent talent = 10;
+
 	optional uint32 ver = 14;
 	optional string name = 15;
 }
@@ -83,6 +85,13 @@ message EditMode {
 message EditModeSystem {
 	optional uint32 id = 1;
 	optional string name = 2;
+}
+
+message Talent {
+	// Blizzard's loadout string; it starts with the specialization
+	optional string loadout = 1;
+	// level of the exporting character, needed to view the talents
+	optional uint32 level = 2;
 }
 
 message ClickBinding {

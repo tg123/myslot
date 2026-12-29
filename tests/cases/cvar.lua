@@ -444,6 +444,7 @@ T.describe("CVars", function()
         local menu = ui.createMenu(opt)
         T.assert.equal(true, opt.ignoreCVars)
         opt.ignorePetActionBar, opt.ignoreCooldownManager, opt.ignoreClickBindings = true, true, true
+        opt.ignoreTalent = true
         opt.ignoreBindings.KEYBOARD, opt.ignoreBindings.GAMEPAD = true, true
         T.assert.is_true(ui.allIgnored(opt))
         local cvar

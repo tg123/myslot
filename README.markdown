@@ -22,7 +22,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Edit Mode layout** *(opt-in on import)* — your active layout is imported as a character layout named "Myslot" (your own layouts are kept) and made active once you reload
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
-- **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
+- **Talents** *(Retail, WoW Forever)* — imported as the talent loadout "Myslot" (your own loadouts are kept), ready to apply in the talent window; on WoW Forever, view the profile's talents in the talent window
 - **Cross‑class & cross‑account** — spells, items, mounts and pets you don't have are skipped with a clear message; unowned mounts can fall back to a random mount
 - **Saved profiles** — keep up to 100 exports in game, sort by name / date / class and filter to your class
 - **Automatic backup** — your current setup is saved before every import, so you can always roll back
@@ -60,15 +60,19 @@ After each export, a chat message lists the ignored categories.
 Importing a profile exported with talents other than the ones you are using asks for confirmation first —
 a profile's action bars rarely fit another build.
 
-### Talents *(Retail)*
+### Talents *(Retail, WoW Forever)*
 
-Myslot doesn't import talents with the rest of a profile, but helps you switch to them:
+Importing a profile for your current specialization also saves its talents as the talent loadout `Myslot`, replacing the
+previous one, unless you already use them. Open the talent window, pick `Myslot` in the loadout list and click
+**Apply Changes** to switch to it. To leave the talents out, open the arrow menu beside **Import** and check **Talents**
+under **IGNORE**. Importing a profile that only has talents changes nothing else, not even your action bars.
+
+You can also look at the talents without importing the profile:
 
 - The profile's talent loadout string is shown in the **Talents** box under the text box —
   click it to select the string and copy it with Ctrl+C, e.g. for the talent window's **Import**.
-- When the profile's talents differ from yours, click **Apply talents**: they are saved as the talent loadout
-  `Myslot` (replacing the previous one). Then open the talent window, pick `Myslot` in the loadout list
-  and click **Apply Changes** to switch to it. Close the talent window before clicking **Apply talents**.
+- When the profile's talents differ from yours, click **Apply talents** to save just them as the `Myslot` loadout.
+- Close the talent window before you import or click **Apply talents**.
 - Talents are compared by what they select, so a string of the same build made elsewhere
   (e.g. a talent calculator site) still shows **Talents match**.
 - A profile saved before a talent tree change (a patch or hotfix) shows **Talents out of date**;
@@ -80,6 +84,9 @@ do as untrusted, which later breaks the action bars in combat.
 
 Import, export and clearing action bars, macros or key bindings are also refused in combat,
 and an import stops if you enter combat while it is running.
+
+On WoW Forever the talent window can't import talents. Click **View talents** beside the **Talents** box, then the
+link it prints in chat, to see the profile's talents in the talent window. Your own talents don't change.
 
 Talent loadout strings only exist since Dragonflight, so none of this is shown on Classic versions.
 

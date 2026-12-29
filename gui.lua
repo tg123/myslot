@@ -8,8 +8,8 @@ local IMPORT_BACKUP_COUNT = 3
 
 local f = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 f:SetWidth(650)
--- Room for the talent string row below the text area (retail only).
-f:SetHeight(MySlot:IsTalentStringSupported() and 620 or 600)
+-- Room for the talent string row below the text area (retail and Forever).
+f:SetHeight((MySlot:IsTalentStringSupported() or MySlot:IsTalentViewSupported()) and 620 or 600)
 f:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -1071,6 +1071,31 @@ local function CreateExportMenu(opt, onChanged)
     return CreateSettingMenu(opt, onChanged)
 end
 
+local function IgnoreEntry(opt, onChanged, text, key)
+    return {
+        text = text,
+        notCheckable = false,
+        isNotRadio = true,
+        keepShownOnClick = true,
+        func = function()
+            opt[key] = not opt[key]
+            if onChanged then onChanged(key) end
+        end,
+        checked = function()
+            return opt[key]
+        end,
+    }
+end
+
+-- Talents can be exported by every client, but only retail can import them.
+local function CreateImportMenu(opt, onChanged)
+    local menu = CreateSettingMenu(opt, onChanged)
+    if MySlot:IsTalentStringSupported() then
+        table.insert(menu, IgnoreEntry(opt, onChanged, TALENTS, "ignoreTalent"))
+    end
+    return menu
+end
+
 local function AllSettingMenuIgnored(opt)
     if not opt then
         return false
@@ -1133,32 +1158,21 @@ local function AllSettingMenuIgnored(opt)
         return false
     end
 
+    if (MySlot:IsTalentStringSupported() or MySlot:IsTalentViewSupported()) and not opt.ignoreTalent then
+        return false
+    end
+
     return true
 end
 
 -- Export-only entries that keep identifying details (the "# Player/Class/
--- Talents" headers and the character name in the payload) out of the profile.
+-- Talents" headers, and the character name and talents in the payload) out of
+-- the profile.
 local function CreateExportInfoMenu(opt, onChanged)
-    local function entry(text, key)
-        return {
-            text = text,
-            notCheckable = false,
-            isNotRadio = true,
-            keepShownOnClick = true,
-            func = function()
-                opt[key] = not opt[key]
-                if onChanged then onChanged(key) end
-            end,
-            checked = function()
-                return opt[key]
-            end,
-        }
-    end
-
     return {
-        entry(L["Character Name"], "ignorePlayerName"),
-        entry(CLASS, "ignoreClass"),
-        entry(TALENTS, "ignoreTalent"),
+        IgnoreEntry(opt, onChanged, L["Character Name"], "ignorePlayerName"),
+        IgnoreEntry(opt, onChanged, CLASS, "ignoreClass"),
+        IgnoreEntry(opt, onChanged, TALENTS, "ignoreTalent"),
     }
 end
 
@@ -1765,7 +1779,7 @@ function MySlot:ShowIgnoreDefaultsMenu(kind, owner)
             notCheckable = true,
         }
     }
-    local createMenu = kind == "export" and CreateExportMenu or CreateSettingMenu
+    local createMenu = kind == "export" and CreateExportMenu or CreateImportMenu
     tAppendAll(settings, createMenu(self:GetIgnoreDefaults(kind), function(key, subkey)
         self:ApplyIgnoreDefaults(kind, key, subkey)
     end))
@@ -1799,7 +1813,7 @@ do
 
     -- The backup must cover everything about to be cleared, even categories
     -- the import itself ignores, or those clears could not be undone.
-    local function BackupOpt()
+    local function BackupOpt(clears)
         local opt = {}
         for k, v in pairs(actionOpt) do
             if type(v) == "table" then
@@ -1812,7 +1826,7 @@ do
             end
         end
 
-        if not MySlot:IsClearOnImportAllowed() then
+        if not clears then
             return opt
         end
 
@@ -1866,13 +1880,13 @@ do
             return
         end
 
-        -- The profile's talents are not restored by the import (that is what the
-        -- "Apply talents" button is for), so warn when the action bars about to
-        -- be restored were built for a different build than the one in use.
+        -- The import only saves the profile's talents as a loadout, so warn when
+        -- the action bars about to be restored were built for a different build
+        -- than the one in use.
         local warning
         if MySlot:IsTalentStringSupported() then
             InvalidateCurrentTalent()
-            local profileTalent = MySlot:ParseTalentString(text)
+            local profileTalent = MySlot:GetProfileTalent(text)
             local myTalent = CurrentTalentString()
             if profileTalent and myTalent and not MySlot:IsSameTalentString(profileTalent, myTalent) then
                 warning = L["The talents of this profile are different from your current talents."]
@@ -1900,19 +1914,25 @@ do
                 return
             end
 
+            -- Saved CLEAR defaults must not wipe anything once the user has
+            -- turned "Allow CLEAR before import" off.
+            local clears = MySlot:IsClearOnImportAllowed()
+                and not MySlot:IsTalentOnlyImport(msg, forceImport)
+
             MySlot:Print(L["Starting backup..."])
             -- Chat can't be read everywhere (e.g. in dungeons), so a profile that
             -- doesn't change it must not fail over it.
-            local clearsChat = clearOpt.removeChat and MySlot:IsClearOnImportAllowed()
+            local clearsChat = clearOpt.removeChat and clears
             local changesChat = MySlot:IsChatSupported()
                 and (clearsChat or (actionOpt.ignoreChat == false and not MySlot:IsEmptyChat(msg.chat)))
             local changesEditMode = actionOpt.ignoreEditMode == false and msg.editMode ~= nil
                 and MySlot:IsEditModeSupported() and MySlot:CanReadEditModeLayout(msg.editMode)
-            local backupOpt = BackupOpt()
+            local backupOpt = BackupOpt(clears)
             backupOpt.backupCVars = msg.cvar
             backupOpt.backupEditMode = changesEditMode
             backupOpt.ignoreChat = not changesChat
             backupOpt.backupChat = changesChat
+            backupOpt.ignoreTalent = false
             backupOpt.allowEmpty = true
             local backup = MySlot:Export(backupOpt)
 
@@ -1931,9 +1951,7 @@ do
                 end
             end
 
-            -- Saved CLEAR defaults must not wipe anything once the user has
-            -- turned "Allow CLEAR before import" off.
-            if MySlot:IsClearOnImportAllowed() then
+            if clears then
                 MySlot:Clear("MACRO", clearOpt.ignoreMacros)
                 MySlot:Clear("ACTION", clearOpt.ignoreActionBars)
                 if clearOpt.ignoreBindings.KEYBOARD or clearOpt.ignoreBindings.GAMEPAD then
@@ -1955,6 +1973,7 @@ do
                 MySlot:RecoverData(msg, {
                     actionOpt = actionOpt,
                     clearOpt = clearOpt,
+                    force = forceImport,
                 })
             end, SetImportProgress, HideImportProgress)
         end
@@ -1984,7 +2003,7 @@ do
             }
         }
 
-        tAppendAll(settings, CreateSettingMenu(actionOpt))
+        tAppendAll(settings, CreateImportMenu(actionOpt))
 
         if MySlot:IsClearOnImportAllowed() then
             table.insert(settings, {
@@ -2086,7 +2105,7 @@ do
     }
 
     tAppendAll(settings, CreateExportMenu(actionOpt, UpdateExportButtonState))
-    tAppendAll(settings, CreateExportInfoMenu(actionOpt))
+    tAppendAll(settings, CreateExportInfoMenu(actionOpt, UpdateExportButtonState))
     ignoreDefaultTargets.export = { opt = actionOpt, onChanged = UpdateExportButtonState, reset = function()
         ResetOpt(actionOpt, CreateExportMenu)
     end }
@@ -2166,12 +2185,13 @@ RegEvent("ADDON_LOADED", function()
     end
 
     -- {{{ Talent string row (issue #129)
-    -- Exports carry the talent loadout string in a "# Talents: ..." header, so
-    -- surface it in its own single line box that is easy to select and copy,
+    -- Exports carry the talents as Blizzard's loadout string, so surface it in
+    -- its own single line box that is easy to select and copy,
     -- flag when it does not describe the build currently in use, and offer to
-    -- switch to it. Loadout strings only exist on retail, so classic flavors
-    -- get no row at all.
-    if MySlot:IsTalentStringSupported() then
+    -- switch to it. WoW Forever can only show a loadout string, so there the row
+    -- just offers that. Classic flavors have none and get no row at all.
+    local viewOnly = MySlot:IsTalentViewSupported()
+    if viewOnly or MySlot:IsTalentStringSupported() then
         local label = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("TOPLEFT", f, 25, -543)
         label:SetText(TALENTS .. ":")
@@ -2183,6 +2203,34 @@ RegEvent("ADDON_LOADED", function()
         apply:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
         apply:SetText(L["Apply talents"])
         apply:Hide()
+
+        local view
+        if viewOnly then
+            view = CreateFrame("Button", nil, f, "GameMenuButtonTemplate")
+            view:SetSize(130, 22)
+            view:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
+            view:SetText(L["View talents"])
+            view:SetScript("OnClick", function()
+                local link, detail = MySlot:GetTalentLink(exportEditbox and exportEditbox:GetText())
+                if not link then
+                    MySlot:Print(detail)
+                    return
+                end
+                MySlot:Print(L["Click to view this profile's talents: %s"]:format(link))
+                if detail then
+                    MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
+                end
+            end)
+            view:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(L["View talents"])
+                GameTooltip:AddLine(L["Prints a link in chat. Click it to see this profile's talents in the talent window. Your own talents don't change."], 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            view:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+        end
 
         -- Sized to its text, so the box takes whatever room is left.
         local status = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
@@ -2231,7 +2279,9 @@ RegEvent("ADDON_LOADED", function()
         box:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(TALENTS)
-            GameTooltip:AddLine(L["Copy this string and import it in the talent window"], 1, 1, 1, true)
+            if not viewOnly then
+                GameTooltip:AddLine(L["Copy this string and import it in the talent window"], 1, 1, 1, true)
+            end
             GameTooltip:Show()
         end)
         box:SetScript("OnLeave", function()
@@ -2251,11 +2301,23 @@ RegEvent("ADDON_LOADED", function()
         }
 
         RefreshTalentBar = function()
-            local profileTalent = exportEditbox and MySlot:ParseTalentString(exportEditbox:GetText())
+            local profileTalent = exportEditbox and MySlot:GetProfileTalent(exportEditbox:GetText())
 
             box:SetText(profileTalent or "")
             box:SetCursorPosition(0)
             placeholder:SetShown(not profileTalent)
+
+            if viewOnly then
+                view:SetShown(profileTalent ~= nil)
+                -- The box ends at the (empty) status text.
+                status:ClearAllPoints()
+                if profileTalent then
+                    status:SetPoint("RIGHT", view, "LEFT", 0, 0)
+                else
+                    status:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
+                end
+                return
+            end
 
             local myTalent = profileTalent and CurrentTalentString()
             local differ = myTalent and not MySlot:IsSameTalentString(profileTalent, myTalent)
@@ -2301,29 +2363,15 @@ RegEvent("ADDON_LOADED", function()
         end
 
         apply:SetScript("OnClick", function()
-            local talent = exportEditbox and MySlot:ParseTalentString(exportEditbox:GetText())
-            local _, _, reason = MySlot:CheckTalentString(talent)
+            local talent = exportEditbox and MySlot:GetProfileTalent(exportEditbox:GetText())
 
-            -- Set first: the callback may already run before Apply returns.
+            -- Set first: the callback may already run before this returns.
             SetApplying(true)
-            local started, err = MySlot:ApplyTalentString(talent, function(ok, doneErr)
+            MySlot:SaveTalentLoadout(talent, function()
                 SetApplying(false)
-                if ok then
-                    MySlot:Print(L["Talent loadout 'Myslot' is ready. Open the talent window, pick 'Myslot' in the loadout list and click 'Apply Changes'."])
-                    if reason == "outdated" then
-                        MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
-                    end
-                else
-                    MySlot:Print(L["Failed to apply talents"] .. (doneErr and doneErr ~= "" and (": " .. doneErr) or ""))
-                end
                 InvalidateCurrentTalent()
                 RefreshTalentBar()
             end)
-
-            if not started then
-                SetApplying(false)
-                MySlot:Print(L["Failed to apply talents"] .. (err and err ~= "" and (": " .. err) or ""))
-            end
         end)
 
         apply:SetScript("OnEnter", function(self)

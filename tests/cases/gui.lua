@@ -61,6 +61,33 @@ T.describe("GUI", function()
         T.assert.is_true(#cleared > 0)
     end))
 
+    T.it("clears before importing just talents only when forced", ci(function(ui)
+        local cleared, exported = 0, nil
+        ui.addon.Import = function() return { talent = { loadout = "x" } } end
+        ui.addon.IsTalentStringSupported = function() return false end
+        ui.addon.IsChatSupported = function() return true end
+        ui.addon.Export = function(_, opt) exported = opt; return "backup" end
+        ui.addon.Clear = function() cleared = cleared + 1 end
+        ui.addon.RecoverData = function() end
+        ui.MyslotAccountSettings.allowclearonimport = true
+        ui.MyslotAccountSettings.defaultIgnore = {
+            clear = { ignoreActionBars = { [1] = true }, removeChat = true },
+        }
+        ui.addon:ApplyIgnoreDefaults("clear")
+
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.equal(0, cleared)
+        T.assert.is_false(exported.backupChat)
+
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        ui.menu:Find(MySlot.L["Force Import"]):Click()
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.is_true(cleared > 0)
+        T.assert.is_true(exported.backupChat)
+    end))
+
     T.it("prints what an export ignored", ci(function(ui)
         local L, stub = MySlot.L, _G.WowStub
         local macro, account = _G.MACRO or "MACRO", _G.GENERAL_MACROS or "GENERAL_MACROS"
@@ -189,6 +216,29 @@ T.describe("GUI", function()
         end)
         MySlot.IsSystemCVarSupported, MySlot.IsChatSupported = system, chat
         if not ok then error(err, 0) end
+    end))
+
+    T.it("offers talents for import where they can be imported, and for export by themselves", ci(function(ui)
+        local talents = _G.TALENTS
+        local supported = false
+        ui.addon.IsTalentStringSupported = function() return supported end
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        T.assert.equal(nil, ui.menu:Find(talents))
+        supported = true
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        T.assert.is_false(ui.menu:Find(talents).checked() or false)
+        ui.addon:ShowIgnoreDefaultsMenu("import")
+        T.assert.not_nil(ui.menu:Find(talents))
+
+        -- Ignore everything: talents are the last thing left to export.
+        ui.exportArrow.scripts.OnClick(ui.exportArrow)
+        local export = ui.menu
+        for _, item in ipairs(export.children) do
+            if item.checked and item.text ~= talents then item:Click() end
+        end
+        T.assert.is_true(ui.exportButton.enabled)
+        export:Find(talents):Click()
+        T.assert.is_false(ui.exportButton.enabled)
     end))
 
     T.it("switches the dropdowns between account-wide and character defaults", ci(function(ui)
