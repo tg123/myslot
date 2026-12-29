@@ -538,6 +538,69 @@ function MySlot:ParseTalentString(text)
     return guess
 end
 
+-- {{{ View talents
+-- WoW Forever's talent window has no loadout list, so there is nothing to
+-- import a loadout string into. It can still show one, read-only, when the
+-- player clicks a talent build link in chat. Only that click may open it:
+-- anything addon code makes the talent window do runs tainted (#157).
+function MySlot:IsTalentViewSupported()
+    return not self:IsTalentStringSupported() and PlayerSpellsFrame_LoadUI ~= nil
+        and C_ClassTalents ~= nil and C_ClassTalents.InitializeViewLoadout ~= nil
+end
+
+-- The character level in an exported profile's "# Level: ..." header, which is
+-- the only one with just a number. Its label is localized.
+local function ParseProfileLevel(text)
+    for line in text:gmatch("[^\r\n]+") do
+        if line:sub(1, 1) ~= "#" and strtrim(line) ~= "" then
+            return nil
+        end
+        local level = line:match("^#[^:]*:%s*(%d+)%s*$")
+        if level then
+            return tonumber(level)
+        end
+    end
+end
+
+local LOADOUT_HEADER_BITS = 8 + 16 + 128
+
+-- Chat link that shows an exported profile's talents in the talent window, and
+-- whether they were saved from another version of the talent tree. Returns nil
+-- and a localized error message when they can't be shown.
+function MySlot:GetTalentLink(text)
+    local str = self:ParseTalentString(text)
+    if not str or not self:IsTalentViewSupported() then
+        return nil, L["No talent string in this profile"]
+    end
+
+    -- Header: version, spec and tree hash (Blizzard_ClassTalentImportExport.lua).
+    local stream = ExportUtil.MakeImportDataStream(str)
+    if stream:GetNumberOfBits() < LOADOUT_HEADER_BITS then
+        return nil, LOADOUT_ERROR_BAD_STRING
+    end
+    if stream:ExtractValue(8) ~= C_Traits.GetLoadoutSerializationVersion() then
+        return nil, LOADOUT_ERROR_SERIALIZATION_VERSION_MISMATCH
+    end
+    local specID = stream:ExtractValue(16)
+    local treeID = C_ClassTalents.GetTraitTreeForSpec(specID)
+    if not treeID then
+        return nil, L["These talents are from another game version"]
+    end
+
+    -- Third-party sites may leave the hash empty.
+    local differs, hasHash = false, false
+    for _, value in ipairs(C_Traits.GetTreeHash(treeID)) do
+        local saved = stream:ExtractValue(8)
+        hasHash = hasHash or saved ~= 0
+        differs = differs or saved ~= value
+    end
+
+    local level = ParseProfileLevel(text) or UnitLevel("player")
+    local link = ("|cff4e96f7|Htalentbuild:%d:%d:%s|h[%s]|h|r"):format(specID, level, str, L["View talents"])
+    return link, hasHash and differs
+end
+-- }}}
+
 -- {{{ Apply talent string (issue #129)
 -- Talents are loaded the same way Blizzard's own "Import Loadout" dialog does
 -- it: the string is decoded into loadout entries and saved as a new loadout
@@ -575,9 +638,25 @@ local function GetTalentCodec()
     return talentCodec
 end
 
+-- The global versions are deprecated and don't exist on WoW Forever.
 local function CurrentSpecID()
-    local index = GetSpecialization and GetSpecialization()
-    return index and GetSpecializationInfo(index) or nil
+    local api = C_SpecializationInfo
+    local getSpec = api and api.GetSpecialization or GetSpecialization
+    local getInfo = api and api.GetSpecializationInfo or GetSpecializationInfo
+    local index = getSpec and getSpec()
+    return index and getInfo and getInfo(index) or nil
+end
+
+-- The config of the active talents. Like its talent window, WoW Forever falls
+-- back to the config of the active (dual) spec when there is no active one.
+local function CurrentTalentConfigID()
+    local configID = C_ClassTalents.GetActiveConfigID()
+    local api = C_SpecializationInfo
+    if not configID and not MySlot:IsTalentStringSupported()
+        and api and api.GetCombatConfigIDForSpecGroup and api.GetActiveSpecGroup then
+        configID = api.GetCombatConfigIDForSpecGroup(api.GetActiveSpecGroup())
+    end
+    return configID
 end
 
 local function IsTalentWindowShown()
@@ -600,7 +679,7 @@ function MySlot:GetActiveTalentString()
         return nil
     end
 
-    local configID = C_ClassTalents.GetActiveConfigID()
+    local configID = CurrentTalentConfigID()
     local specID = CurrentSpecID()
     local treeID = ActiveTreeID(configID, specID)
     if not (configID and specID and treeID) then

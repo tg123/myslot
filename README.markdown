@@ -22,7 +22,7 @@ Browse and share profiles at **<https://myslot.net>**.
 - **Edit Mode layout** *(opt-in on import)* — your active layout is imported as a character layout named "Myslot" (your own layouts are kept) and made active once you reload
 - **Click Cast Bindings** *(Retail)*
 - **Cooldown Manager layouts** *(Retail)* — imported as a "Myslot" layout for each of your specs (your own layouts are kept) and made active once you reload, which Myslot offers to do right away; or click **Apply now** in chat to load your current spec's layout without reloading through Blizzard's Import Layout dialog
-- **Talents** *(Retail)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click
+- **Talents** *(Retail, WoW Forever)* — see the profile's talent loadout string, get warned when it differs from yours, and save it as a talent loadout with one click; on WoW Forever, view the profile's talents in the talent window
 - **Cross‑class & cross‑account** — spells, items, mounts and pets you don't have are skipped with a clear message; unowned mounts can fall back to a random mount
 - **Saved profiles** — keep up to 100 exports in game, sort by name / date / class and filter to your class
 - **Automatic backup** — your current setup is saved before every import, so you can always roll back
@@ -60,7 +60,7 @@ After each export, a chat message lists the ignored categories.
 Importing a profile exported with talents other than the ones you are using asks for confirmation first —
 a profile's action bars rarely fit another build.
 
-### Talents *(Retail)*
+### Talents *(Retail, WoW Forever)*
 
 Myslot doesn't import talents with the rest of a profile, but helps you switch to them:
 
@@ -80,6 +80,9 @@ do as untrusted, which later breaks the action bars in combat.
 
 Import, export and clearing action bars, macros or key bindings are also refused in combat,
 and an import stops if you enter combat while it is running.
+
+On WoW Forever the talent window can't import talents. Click **View talents** beside the **Talents** box, then the
+link it prints in chat, to see the profile's talents in the talent window. Your own talents don't change.
 
 Talent loadout strings only exist since Dragonflight, so none of this is shown on Classic versions.
 

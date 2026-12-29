@@ -98,7 +98,7 @@ local FAKED_GLOBALS = {
     "C_ClassTalents", "C_Traits", "C_Timer", "ExportUtil", "ClassTalentImportExportMixin",
     "CreateFromMixins", "CreateFrame", "GetSpecialization", "GetSpecializationInfo",
     "GetSpecializationInfoByID", "PlayerSpellsFrame", "PlayerSpellsFrame_LoadUI", "HideUIPanel",
-    "ShowUIPanel", "PlayerSpellsUtil", "GetNumSpecializations",
+    "ShowUIPanel", "PlayerSpellsUtil", "GetNumSpecializations", "C_SpecializationInfo",
 }
 for name in pairs(LOADOUT_ERRORS) do FAKED_GLOBALS[#FAKED_GLOBALS + 1] = name end
 
@@ -281,6 +281,94 @@ local function start(onDone)
     return MySlot:ApplyTalentString(RETAIL_TALENT, onDone)
 end
 
+T.describe("Viewing talents on WoW Forever", function()
+    local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    -- A real export: version 2, spec 1485 (hunter).
+    local FOREVER_TALENT = "C0cBuP3C69Ht8FRjfAEMCMmJ1AAGMAAAAAA"
+
+    -- Reads like Blizzard's ImportDataStreamMixin: 6 bits a character, low first.
+    local function stream(str)
+        local pos = 0
+        return {
+            GetNumberOfBits = function() return #str * 6 end,
+            ExtractValue = function(_, width)
+                local value = 0
+                for i = 0, width - 1 do
+                    local at = math.floor(pos / 6) + 1
+                    local char = BASE64:find(str:sub(at, at), 1, true) - 1
+                    value = value + math.floor(char / 2 ^ (pos % 6)) % 2 * 2 ^ i
+                    pos = pos + 1
+                end
+                return value
+            end,
+        }
+    end
+
+    local function on_forever(fn)
+        with_fakes(function()
+            local savedInterface = _G.WowStub.interface_version
+            _G.WowStub.interface_version = 16001
+            _G.PlayerSpellsFrame_LoadUI = function() error("loaded the talent UI") end
+            _G.C_ClassTalents.InitializeViewLoadout = function() end
+            _G.C_ClassTalents.GetTraitTreeForSpec = function(spec) return spec == 1485 and 900 or nil end
+            _G.ExportUtil.MakeImportDataStream = stream
+            local s = stream(FOREVER_TALENT)
+            s:ExtractValue(24)
+            fake.treeHash = {}
+            for i = 1, 16 do fake.treeHash[i] = s:ExtractValue(8) end
+
+            local ok, err = pcall(fn)
+            _G.WowStub.interface_version = savedInterface
+            if not ok then error(err, 0) end
+        end)
+    end
+
+    local function profile(talent, level)
+        return "# Player: Bob\n# Talents: " .. talent .. "\n# " .. level .. "\nAAAA\n"
+    end
+
+    T.it("links the profile's talents with its spec and level", function()
+        on_forever(function()
+            local link, outdated = MySlot:GetTalentLink(profile(FOREVER_TALENT, "\231\173\137\231\186\167: 16"))
+            T.assert.is_true(link:find("|Htalentbuild:1485:16:" .. FOREVER_TALENT .. "|h[", 1, true) ~= nil, link)
+            T.assert.equal(false, outdated)
+            T.assert.same({}, fake.touched)
+
+            fake.treeHash[16] = (fake.treeHash[16] + 1) % 256
+            link, outdated = MySlot:GetTalentLink(profile(FOREVER_TALENT, "Level: 16"))
+            T.assert.not_nil(link)
+            T.assert.equal(true, outdated)
+        end)
+    end)
+
+    T.it("explains why talents can't be shown", function()
+        on_forever(function()
+            local function reason(text)
+                local link, err = MySlot:GetTalentLink(text)
+                T.assert.equal(nil, link)
+                return err
+            end
+            T.assert.equal("No talent string in this profile", reason("# Level: 16\nAAAA\n"))
+            T.assert.equal("bad string", reason(profile(FOREVER_TALENT:sub(1, 22), "Level: 16")))
+            T.assert.equal("version mismatch", reason(profile("D" .. FOREVER_TALENT:sub(2), "Level: 16")))
+            -- Spec 1486, which has no talent tree here.
+            T.assert.equal("These talents are from another game version",
+                reason(profile("C4" .. FOREVER_TALENT:sub(3), "Level: 16")))
+        end)
+    end)
+
+    T.it("is only offered where the talent window can't import", function()
+        on_forever(function()
+            T.assert.equal(true, MySlot:IsTalentViewSupported())
+            _G.WowStub.interface_version = 120100
+            T.assert.equal(false, MySlot:IsTalentViewSupported())
+            _G.WowStub.interface_version = 11508
+            _G.PlayerSpellsFrame_LoadUI = nil
+            T.assert.equal(false, MySlot:IsTalentViewSupported())
+        end)
+    end)
+end)
+
 T.describe("Reading talents (issue #157)", function()
 
     T.it("exports the active talents without touching the talent window", function()
@@ -297,6 +385,35 @@ T.describe("Reading talents (issue #157)", function()
             -- No talents yet.
             fake.active = nil
             T.assert.equal(nil, MySlot:GetTalentString())
+        end)
+    end)
+
+    T.it("exports talents on WoW Forever, which has no global spec functions", function()
+        with_fakes(function()
+            local savedInterface = _G.WowStub.interface_version
+            _G.WowStub.interface_version = 16001
+            _G.PlayerSpellsFrame_LoadUI = function() end
+            _G.GetSpecialization = nil
+            _G.GetSpecializationInfo = nil
+            _G.C_SpecializationInfo = {
+                GetSpecialization = function() return 1 end,
+                GetSpecializationInfo = function() return 1485 end,
+                GetActiveSpecGroup = function() return 2 end,
+                GetCombatConfigIDForSpecGroup = function(group) return 20 + group end,
+            }
+
+            local ok, err = pcall(function()
+                T.assert.equal(RETAIL_TALENT, MySlot:GetTalentString())
+                T.assert.equal(1485, fake.writtenHeader.spec)
+                T.assert.equal(5, fake.writtenContent.configID)
+
+                -- No active config: the one of the active dual spec.
+                fake.active = nil
+                T.assert.equal(RETAIL_TALENT, MySlot:GetTalentString())
+                T.assert.equal(22, fake.writtenContent.configID)
+            end)
+            _G.WowStub.interface_version = savedInterface
+            if not ok then error(err, 0) end
         end)
     end)
 

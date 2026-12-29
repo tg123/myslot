@@ -8,8 +8,8 @@ local IMPORT_BACKUP_COUNT = 3
 
 local f = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 f:SetWidth(650)
--- Room for the talent string row below the text area (retail only).
-f:SetHeight(MySlot:IsTalentStringSupported() and 620 or 600)
+-- Room for the talent string row below the text area (retail and Forever).
+f:SetHeight((MySlot:IsTalentStringSupported() or MySlot:IsTalentViewSupported()) and 620 or 600)
 f:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -2169,9 +2169,10 @@ RegEvent("ADDON_LOADED", function()
     -- Exports carry the talent loadout string in a "# Talents: ..." header, so
     -- surface it in its own single line box that is easy to select and copy,
     -- flag when it does not describe the build currently in use, and offer to
-    -- switch to it. Loadout strings only exist on retail, so classic flavors
-    -- get no row at all.
-    if MySlot:IsTalentStringSupported() then
+    -- switch to it. WoW Forever can only show a loadout string, so there the row
+    -- just offers that. Classic flavors have none and get no row at all.
+    local viewOnly = MySlot:IsTalentViewSupported()
+    if viewOnly or MySlot:IsTalentStringSupported() then
         local label = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("TOPLEFT", f, 25, -543)
         label:SetText(TALENTS .. ":")
@@ -2183,6 +2184,34 @@ RegEvent("ADDON_LOADED", function()
         apply:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
         apply:SetText(L["Apply talents"])
         apply:Hide()
+
+        local view
+        if viewOnly then
+            view = CreateFrame("Button", nil, f, "GameMenuButtonTemplate")
+            view:SetSize(130, 22)
+            view:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
+            view:SetText(L["View talents"])
+            view:SetScript("OnClick", function()
+                local link, detail = MySlot:GetTalentLink(exportEditbox and exportEditbox:GetText())
+                if not link then
+                    MySlot:Print(detail)
+                    return
+                end
+                MySlot:Print(L["Click to view this profile's talents: %s"]:format(link))
+                if detail then
+                    MySlot:Print(ORANGE_FONT_COLOR:WrapTextInColorCode(L["These talents were saved from an older talent tree. Check them before applying."]))
+                end
+            end)
+            view:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(L["View talents"])
+                GameTooltip:AddLine(L["Prints a link in chat. Click it to see this profile's talents in the talent window. Your own talents don't change."], 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            view:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+        end
 
         -- Sized to its text, so the box takes whatever room is left.
         local status = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
@@ -2231,7 +2260,9 @@ RegEvent("ADDON_LOADED", function()
         box:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(TALENTS)
-            GameTooltip:AddLine(L["Copy this string and import it in the talent window"], 1, 1, 1, true)
+            if not viewOnly then
+                GameTooltip:AddLine(L["Copy this string and import it in the talent window"], 1, 1, 1, true)
+            end
             GameTooltip:Show()
         end)
         box:SetScript("OnLeave", function()
@@ -2256,6 +2287,18 @@ RegEvent("ADDON_LOADED", function()
             box:SetText(profileTalent or "")
             box:SetCursorPosition(0)
             placeholder:SetShown(not profileTalent)
+
+            if viewOnly then
+                view:SetShown(profileTalent ~= nil)
+                -- The box ends at the (empty) status text.
+                status:ClearAllPoints()
+                if profileTalent then
+                    status:SetPoint("RIGHT", view, "LEFT", 0, 0)
+                else
+                    status:SetPoint("RIGHT", f, "TOPRIGHT", -25, -550)
+                end
+                return
+            end
 
             local myTalent = profileTalent and CurrentTalentString()
             local differ = myTalent and not MySlot:IsSameTalentString(profileTalent, myTalent)
