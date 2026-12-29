@@ -334,6 +334,9 @@ T.describe("Viewing talents on WoW Forever", function()
             T.assert.equal(false, outdated)
             T.assert.same({}, fake.touched)
 
+            link = MySlot:GetTalentLink("@name Hunter\n" .. profile(FOREVER_TALENT, "Level: 16"))
+            T.assert.is_true(link:find("|Htalentbuild:1485:16:", 1, true) ~= nil, link)
+
             fake.treeHash[16] = (fake.treeHash[16] + 1) % 256
             link, outdated = MySlot:GetTalentLink(profile(FOREVER_TALENT, "Level: 16"))
             T.assert.not_nil(link)

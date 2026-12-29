@@ -552,7 +552,8 @@ end
 -- the only one with just a number. Its label is localized.
 local function ParseProfileLevel(text)
     for line in text:gmatch("[^\r\n]+") do
-        if line:sub(1, 1) ~= "#" and strtrim(line) ~= "" then
+        local first = line:sub(1, 1)
+        if first ~= "#" and first ~= "@" and strtrim(line) ~= "" then
             return nil
         end
         local level = line:match("^#[^:]*:%s*(%d+)%s*$")
