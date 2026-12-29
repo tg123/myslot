@@ -1813,7 +1813,7 @@ do
 
     -- The backup must cover everything about to be cleared, even categories
     -- the import itself ignores, or those clears could not be undone.
-    local function BackupOpt()
+    local function BackupOpt(clears)
         local opt = {}
         for k, v in pairs(actionOpt) do
             if type(v) == "table" then
@@ -1826,7 +1826,7 @@ do
             end
         end
 
-        if not MySlot:IsClearOnImportAllowed() then
+        if not clears then
             return opt
         end
 
@@ -1914,15 +1914,20 @@ do
                 return
             end
 
+            -- Saved CLEAR defaults must not wipe anything once the user has
+            -- turned "Allow CLEAR before import" off.
+            local clears = MySlot:IsClearOnImportAllowed()
+                and not MySlot:IsTalentOnlyImport(msg, forceImport)
+
             MySlot:Print(L["Starting backup..."])
             -- Chat can't be read everywhere (e.g. in dungeons), so a profile that
             -- doesn't change it must not fail over it.
-            local clearsChat = clearOpt.removeChat and MySlot:IsClearOnImportAllowed()
+            local clearsChat = clearOpt.removeChat and clears
             local changesChat = MySlot:IsChatSupported()
                 and (clearsChat or (actionOpt.ignoreChat == false and not MySlot:IsEmptyChat(msg.chat)))
             local changesEditMode = actionOpt.ignoreEditMode == false and msg.editMode ~= nil
                 and MySlot:IsEditModeSupported() and MySlot:CanReadEditModeLayout(msg.editMode)
-            local backupOpt = BackupOpt()
+            local backupOpt = BackupOpt(clears)
             backupOpt.backupCVars = msg.cvar
             backupOpt.backupEditMode = changesEditMode
             backupOpt.ignoreChat = not changesChat
@@ -1946,9 +1951,7 @@ do
                 end
             end
 
-            -- Saved CLEAR defaults must not wipe anything once the user has
-            -- turned "Allow CLEAR before import" off.
-            if MySlot:IsClearOnImportAllowed() then
+            if clears then
                 MySlot:Clear("MACRO", clearOpt.ignoreMacros)
                 MySlot:Clear("ACTION", clearOpt.ignoreActionBars)
                 if clearOpt.ignoreBindings.KEYBOARD or clearOpt.ignoreBindings.GAMEPAD then

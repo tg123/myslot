@@ -61,6 +61,33 @@ T.describe("GUI", function()
         T.assert.is_true(#cleared > 0)
     end))
 
+    T.it("clears before importing just talents only when forced", ci(function(ui)
+        local cleared, exported = 0, nil
+        ui.addon.Import = function() return { talent = { loadout = "x" } } end
+        ui.addon.IsTalentStringSupported = function() return false end
+        ui.addon.IsChatSupported = function() return true end
+        ui.addon.Export = function(_, opt) exported = opt; return "backup" end
+        ui.addon.Clear = function() cleared = cleared + 1 end
+        ui.addon.RecoverData = function() end
+        ui.MyslotAccountSettings.allowclearonimport = true
+        ui.MyslotAccountSettings.defaultIgnore = {
+            clear = { ignoreActionBars = { [1] = true }, removeChat = true },
+        }
+        ui.addon:ApplyIgnoreDefaults("clear")
+
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.equal(0, cleared)
+        T.assert.is_false(exported.backupChat)
+
+        ui.importArrow.scripts.OnClick(ui.importArrow)
+        ui.menu:Find(MySlot.L["Force Import"]):Click()
+        ui.importButton.scripts.OnClick()
+        ui.addon.Dialogs.MYSLOT_MSGBOX.OnAccept()
+        T.assert.is_true(cleared > 0)
+        T.assert.is_true(exported.backupChat)
+    end))
+
     T.it("prints what an export ignored", ci(function(ui)
         local L, stub = MySlot.L, _G.WowStub
         local macro, account = _G.MACRO or "MACRO", _G.GENERAL_MACROS or "GENERAL_MACROS"

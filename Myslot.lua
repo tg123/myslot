@@ -2184,6 +2184,12 @@ local function IsEmptyProfile(msg)
     return msg.talent == nil and IsEmptyExceptTalents(msg)
 end
 
+-- A profile with just talents says nothing about the rest, so importing it must
+-- not clear anything, unless forced.
+function MySlot:IsTalentOnlyImport(msg, force)
+    return not force and msg.talent ~= nil and IsEmptyExceptTalents(msg)
+end
+
 -- The game lists its two stock bindings (left click targets, right click opens the
 -- menu) even for players who never set up click casting.
 local function IsDefaultClickBindings(bindings)
@@ -3994,9 +4000,8 @@ function MySlot:RecoverData(msg, opt)
 
     local talent = not opt.actionOpt.ignoreTalent and self:IsTalentStringSupported() and msg.talent or nil
 
-    -- A profile with just talents says nothing about the action bars, so don't
-    -- clear them like the import of any other profile clears its unused slots.
-    if msg.talent and IsEmptyExceptTalents(msg) and not opt.force then
+    -- The import of any other profile clears its unused action slots.
+    if self:IsTalentOnlyImport(msg, opt.force) then
         if not talent then
             MySlot:Print(L["Nothing to import"])
         elseif not self:ImportTalents(talent) then
